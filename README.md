@@ -1,0 +1,118 @@
+# portix-extension
+
+Build extensions for [Portix](https://portix.netlify.app/), the SSH and SFTP client. An extension adds something to Portix. Today that is terminal themes; tools with their own screens, such as Kubernetes or Kibana, come with a later Portix.
+
+This repository has three parts:
+
+- **`portix-extension`, a command-line tool.** It starts a new extension and checks one.
+- **The `portix_extension` crate.** It holds the rules Portix applies when it installs an extension. Portix uses this same crate, so `portix-extension check` and Portix never disagree.
+- **[`examples/`](examples).** Extensions to copy from.
+
+Extensions work like [Zed's](https://zed.dev/docs/extensions): a folder with a manifest, files for what needs no code, and WebAssembly for what does.
+
+## Quick start
+
+```sh
+cargo install --git https://github.com/chimeramutate/portix-extension
+portix-extension new my-theme --name "My theme"
+# edit my-theme/themes/my-theme.json
+portix-extension check my-theme
+```
+
+Then, in Portix:
+
+1. Open **Extensions** in the rail.
+2. Click **Install dev extension…** and choose the `my-theme` folder.
+3. Portix shows what the extension adds and what it asks to do. Click **Install**.
+
+Your theme now appears in the terminal theme picker (the palette in the terminal footer), under **From extensions**.
+
+To update an extension, raise its `version` and install the folder again. Portix keeps the extension's on/off switch.
+
+## The folder
+
+```text
+my-theme/
+  extension.toml       what it is, what it adds, what it may do
+  themes/my-theme.json one file per terminal theme
+  extension.wasm       code, only for views (not yet run by Portix)
+```
+
+Portix copies only the files the manifest names. A link (symlink) is refused anywhere in the extension, because it could point at any file on the computer.
+
+## `extension.toml`
+
+```toml
+id = "my-theme"              # a-z, 0-9 and -, 2 to 40 long; never changes
+name = "My theme"
+version = "0.1.0"            # 1.2.3, optionally 1.2.3-beta.1
+schema_version = 1           # the manifest layout; this Portix reads 1
+authors = ["Jane <jane@example.com>"]
+description = "Deep blue, easy on the eyes."
+repository = "https://github.com/jane/my-theme"
+
+# Contributions: what it adds.
+terminal_themes = ["themes/my-theme.json"]
+
+[views.logs]                 # a screen of its own; needs extension.wasm
+label = "Logs"
+
+# Capabilities: what it may do beyond its own files.
+[[capabilities]]
+kind = "storage"             # keep its own settings on this computer
+
+[[capabilities]]
+kind = "network"
+origin = "https://kibana.example.com"   # exactly one origin per entry
+```
+
+Portix refuses the install, with the reason, in these cases:
+
+- the manifest has a key, contribution or capability it doesn't know (so an extension written for a newer Portix never gets more than this one can show the user);
+- `schema_version` is not 1;
+- the `id`, `version`, or a path is invalid;
+- a theme doesn't parse;
+- a view is declared but there is no `extension.wasm`.
+
+### Capabilities
+
+| `kind` | Grants | Rules |
+|---|---|---|
+| `storage` | Its own settings on this computer | none |
+| `network` | HTTP requests to `origin` | An `https://` origin. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`. No path, no wildcard, no user name. |
+
+An extension never gets the user's SSH profiles, terminals, passwords or keys. No capability grants them.
+
+## Terminal themes
+
+Each theme is a JSON file in `themes/`:
+
+```json
+{
+  "name": "Harbor",
+  "foreground": "#d6e2f0",
+  "background": "#0f1b2a",
+  "ansi": ["#1b2a3d", "#e06c75", "#7fc8a9", "#e5c07b", "#61a8f2", "#c39ac9", "#56c3d4", "#c9d6e3",
+           "#4a5d75", "#f0838c", "#98dbbe", "#f2d398", "#8bc1fa", "#d7b4dc", "#7dd6e4", "#ffffff"]
+}
+```
+
+- **Colors** are `#rrggbb`.
+- **`ansi`** holds exactly 16 colors: black, red, green, yellow, blue, magenta, cyan, white, then the bright version of each, in the same order.
+- **Names:** if another theme already uses the name, Portix adds your extension's name after it.
+
+See [`examples/harbor-theme`](examples/harbor-theme).
+
+## Views and code
+
+A view gives the extension a screen and a rail entry, drawn by Portix from what `extension.wasm` describes. The WebAssembly interface for that comes in a later version of this repository. You can declare views today, and the install screen tells the user they run in a later Portix.
+
+## Limits
+
+| Item | Limit |
+|---|---|
+| `extension.toml` | 64 KB |
+| Each theme file | 256 KB |
+| `extension.wasm` | 50 MB |
+| `name` | 60 characters |
+| `description` | 500 characters |

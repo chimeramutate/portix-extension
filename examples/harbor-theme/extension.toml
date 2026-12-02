@@ -1,0 +1,9 @@
+id = "harbor-theme"
+name = "Harbor"
+version = "0.1.0"
+schema_version = 1
+authors = ["Portix example"]
+description = "A deep-blue terminal theme, as a sample extension with no code."
+repository = "https://example.com/harbor-theme"
+
+terminal_themes = ["themes/harbor.json"]
