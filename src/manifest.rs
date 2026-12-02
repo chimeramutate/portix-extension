@@ -25,6 +25,9 @@ pub enum Capability {
     Storage,
     /// HTTP requests to one origin, like `https://kibana.example.com`.
     Network(String),
+    /// Read-only requests to the clusters in the user's kubeconfig, made by
+    /// Portix: the extension never sees a token, certificate or the file.
+    Kubernetes,
 }
 
 impl Capability {
@@ -33,6 +36,7 @@ impl Capability {
         match self {
             Capability::Storage => "Keep its own settings on this computer".into(),
             Capability::Network(origin) => format!("Connect to {origin}"),
+            Capability::Kubernetes => "Read your Kubernetes clusters (kubeconfig contexts), without changing them".into(),
         }
     }
 }
@@ -191,6 +195,7 @@ impl Manifest {
         for c in raw.capabilities {
             let cap = match (c.kind.as_str(), c.origin) {
                 ("storage", None) => Capability::Storage,
+                ("kubernetes", None) => Capability::Kubernetes,
                 ("network", Some(o)) => Capability::Network(origin_ok(o.trim())?.to_owned()),
                 ("network", None) => return Err("A network capability needs an origin.".into()),
                 (kind, _) => return Err(format!("Unknown capability \"{kind}\"; this Portix cannot grant it.")),
@@ -261,6 +266,7 @@ mod tests {
         assert!(m("schema_version = 1\n[[capabilities]]\nkind = \"process:exec\"").unwrap_err().contains("Unknown capability"));
         assert!(m("schema_version = 1\n[[capabilities]]\nkind = \"ssh\"").is_err(), "no SSH, ever");
         assert!(m("schema_version = 1").is_ok());
+        assert_eq!(m("schema_version = 1\n[[capabilities]]\nkind = \"kubernetes\"").unwrap().capabilities, [Capability::Kubernetes]);
     }
 
     #[test]

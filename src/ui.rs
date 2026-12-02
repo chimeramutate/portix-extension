@@ -1,0 +1,179 @@
+//! The UI an extension draws: a tree of nodes, as JSON, which Portix renders
+//! in its own style. An extension builds it with these types and returns
+//! `serde_json::to_string(&node)` from `render`.
+//!
+//! Portix checks every tree it gets ([`Node::parse`]): too deep, too many
+//! nodes or too much text is refused, so an extension cannot freeze the app.
+
+use serde::{Deserialize, Serialize};
+
+/// Deepest nesting Portix draws.
+pub const MAX_DEPTH: usize = 24;
+/// Most nodes in one tree; a table row counts as one.
+pub const MAX_NODES: usize = 5000;
+/// Most bytes of JSON in one tree.
+pub const MAX_BYTES: usize = 4 << 20;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextStyle {
+    #[default]
+    Body,
+    Title,
+    Muted,
+    /// Machine output: names, paths, ids.
+    Mono,
+    Error,
+}
+
+/// A row's state, shown as a label with a color, never color alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Ok,
+    Warning,
+    Error,
+    Neutral,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Row {
+    /// Sent as the event value when the row is clicked.
+    pub id: String,
+    pub cells: Vec<String>,
+    /// Colors the first cell's label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Node {
+    /// Children stacked top to bottom.
+    Column {
+        children: Vec<Node>,
+    },
+    /// Children side by side.
+    Row {
+        children: Vec<Node>,
+    },
+    Text {
+        text: String,
+        #[serde(default)]
+        style: TextStyle,
+    },
+    /// Sends an event with an empty value.
+    Button {
+        id: String,
+        label: String,
+        #[serde(default)]
+        primary: bool,
+    },
+    /// A choice; picking one sends it as the event value.
+    Select {
+        id: String,
+        label: String,
+        options: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+    },
+    /// Rows to scan; clicking one sends its id.
+    Table {
+        id: String,
+        columns: Vec<String>,
+        rows: Vec<Row>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+    },
+    /// Monospaced text that scrolls, like logs.
+    Log {
+        text: String,
+    },
+    /// Nothing to show yet: what happened and what to do next.
+    Empty {
+        title: String,
+        text: String,
+    },
+}
+
+impl Node {
+    pub fn column(children: Vec<Node>) -> Node {
+        Node::Column { children }
+    }
+
+    pub fn row(children: Vec<Node>) -> Node {
+        Node::Row { children }
+    }
+
+    pub fn text(text: impl Into<String>, style: TextStyle) -> Node {
+        Node::Text { text: text.into(), style }
+    }
+
+    /// The tree as JSON, for `render` to return.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// Reads a tree an extension returned, within the limits.
+    pub fn parse(json: &str) -> Result<Node, String> {
+        if json.len() > MAX_BYTES {
+            return Err(format!("The view is {} KB; Portix draws at most {} KB.", json.len() >> 10, MAX_BYTES >> 10));
+        }
+        let node: Node = serde_json::from_str(json).map_err(|e| format!("The view is not valid: {e}"))?;
+        let mut count = 0;
+        node.check(1, &mut count)?;
+        Ok(node)
+    }
+
+    fn check(&self, depth: usize, count: &mut usize) -> Result<(), String> {
+        if depth > MAX_DEPTH {
+            return Err(format!("The view nests deeper than {MAX_DEPTH}."));
+        }
+        *count += match self {
+            Node::Table { rows, .. } => 1 + rows.len(),
+            _ => 1,
+        };
+        if *count > MAX_NODES {
+            return Err(format!("The view has more than {MAX_NODES} parts."));
+        }
+        match self {
+            Node::Column { children } | Node::Row { children } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips() {
+        let tree = Node::column(vec![
+            Node::text("Pods", TextStyle::Title),
+            Node::Select { id: "ns".into(), label: "Namespace".into(), options: vec!["default".into()], selected: Some("default".into()) },
+            Node::Table {
+                id: "pods".into(),
+                columns: vec!["Name".into(), "Status".into()],
+                rows: vec![Row { id: "web-1".into(), cells: vec!["web-1".into(), "Running".into()], status: Some(Status::Ok) }],
+                selected: None,
+            },
+            Node::Log { text: "line\n".into() },
+        ]);
+        assert_eq!(Node::parse(&tree.to_json()).unwrap(), tree);
+        assert!(tree.to_json().contains(r#""type":"select""#));
+    }
+
+    #[test]
+    fn refuses_trees_that_would_hurt() {
+        let mut deep = Node::text("x", TextStyle::Body);
+        for _ in 0..MAX_DEPTH {
+            deep = Node::column(vec![deep]);
+        }
+        assert!(Node::parse(&deep.to_json()).unwrap_err().contains("deeper"));
+        let wide = Node::column((0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect());
+        assert!(Node::parse(&wide.to_json()).unwrap_err().contains("more than"));
+        assert!(Node::parse(r#"{"type":"video","src":"x"}"#).is_err(), "unknown nodes are refused");
+        assert!(Node::parse(r#"{"type":"text","text":"x","onclick":"y"}"#).is_err());
+    }
+}

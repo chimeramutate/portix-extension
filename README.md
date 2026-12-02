@@ -80,6 +80,7 @@ Portix refuses the install, with the reason, in these cases:
 |---|---|---|
 | `storage` | Its own settings on this computer | none |
 | `network` | HTTP requests to `origin` | An `https://` origin. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`. No path, no wildcard, no user name. |
+| `kubernetes` | Read-only requests (GET) to the clusters in the user's kubeconfig | Portix makes the request; the extension never sees a token, a certificate or the kubeconfig. |
 
 An extension never gets the user's SSH profiles, terminals, passwords or keys. No capability grants them.
 
@@ -105,7 +106,57 @@ See [`examples/harbor-theme`](examples/harbor-theme).
 
 ## Views and code
 
-A view gives the extension a screen and a rail entry, drawn by Portix from what `extension.wasm` describes. The WebAssembly interface for that comes in a later version of this repository. You can declare views today, and the install screen tells the user they run in a later Portix.
+A view gives the extension a screen and a rail entry. The extension's code, `extension.wasm`, describes the view as a tree of UI nodes, and Portix draws it in its own style. Portix calls the code in two cases:
+
+- `render(view)` returns the view as JSON;
+- `event(view, id, value)` runs when the user acts on something. Afterwards, Portix calls `render` again.
+
+The interface is [`wit/portix.wit`](wit/portix.wit) (`portix:extension@0.1.0`).
+
+### Write the code in Rust
+
+Add a `[views.*]` entry to `extension.toml`, then create a library crate:
+
+```toml
+# Cargo.toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+portix-extension = { git = "https://github.com/chimeramutate/portix-extension", features = ["guest"] }
+serde_json = "1"
+```
+
+```rust
+use portix_extension::guest::{Guest, export_extension};
+use portix_extension::ui::{Node, TextStyle};
+
+struct Hello;
+
+impl Guest for Hello {
+    fn render(_view: String) -> String {
+        Node::text("Hello from an extension", TextStyle::Title).to_json()
+    }
+    fn event(_view: String, _id: String, _value: String) {}
+}
+
+export_extension!(Hello);
+```
+
+Build it and copy the result into the extension folder:
+
+```sh
+rustup target add wasm32-wasip2
+cargo build --target wasm32-wasip2 --release
+cp target/wasm32-wasip2/release/<crate>.wasm extension.wasm
+```
+
+### What the code can call
+
+- **`portix::extension::host::log`:** writes to Portix's log for this extension.
+- **`portix::extension::kubernetes`:** `contexts()` and `get(context, path)`. These need the `kubernetes` capability; without it, every call returns an error.
+
+The available nodes are in [`src/ui.rs`](src/ui.rs): `column`, `row`, `text`, `button`, `select`, `table`, `log` and `empty`. Portix refuses a tree that nests deeper than 24, has more than 5000 parts or is larger than 4 MB.
 
 ## Limits
 

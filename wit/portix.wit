@@ -1,0 +1,41 @@
+package portix:extension@0.1.0;
+
+/// What Portix lends every extension.
+interface host {
+    /// A line in Portix's log for this extension, to debug it.
+    log: func(message: string);
+}
+
+/// The clusters in the user's kubeconfig, reached by Portix itself: the
+/// extension never sees a token, certificate or the kubeconfig. Each call
+/// fails unless the extension has the `kubernetes` capability. Read-only.
+interface kubernetes {
+    record context {
+        name: string,
+        cluster: string,
+        namespace: option<string>,
+    }
+
+    /// The contexts in the kubeconfig, the current one first.
+    contexts: func() -> result<list<context>, string>;
+
+    /// GET `path` on the API server of `context`, like
+    /// `/api/v1/namespaces/default/pods`; the response body (JSON, or text
+    /// for logs). Only GET: nothing in the cluster can change.
+    get: func(context: string, path: string) -> result<string, string>;
+}
+
+/// An extension: views it draws, as UI trees Portix renders.
+world extension {
+    import host;
+    import kubernetes;
+
+    /// View `view` (an id from `[views.*]` in extension.toml) as a UI tree,
+    /// JSON in the layout of the `ui` module of the portix-extension crate.
+    export render: func(view: string) -> string;
+
+    /// The user acted on element `id` in `view`: a button press (empty
+    /// `value`), a choice in a select or a row in a table (its id).
+    /// Portix calls `render` again afterwards.
+    export event: func(view: string, id: string, value: string);
+}

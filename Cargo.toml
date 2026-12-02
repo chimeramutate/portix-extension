@@ -16,3 +16,8 @@ path = "src/bin/portix-extension.rs"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
+wit-bindgen = { version = "0.46", optional = true }
+
+[features]
+# For an extension's own crate: bindings to Portix, built for wasm32-wasip2.
+guest = ["dep:wit-bindgen"]
