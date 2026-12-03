@@ -6,29 +6,24 @@ interface host {
     log: func(message: string);
 }
 
-/// The clusters in the user's kubeconfig, reached by Portix itself: the
-/// extension never sees a token, certificate or the kubeconfig. Each call
-/// fails unless the extension has the `kubernetes` capability. Read-only.
-interface kubernetes {
-    record context {
-        name: string,
-        cluster: string,
-        namespace: option<string>,
+/// Programs on this computer, as Zed's `process:exec`. A call runs only if
+/// one of the extension's `process:exec` capabilities allows that exact
+/// command and arguments; there is no shell, so nothing is expanded.
+interface process {
+    record output {
+        /// The exit code; -1 when it was stopped or did not start.
+        status: s32,
+        stdout: string,
+        stderr: string,
     }
 
-    /// The contexts in the kubeconfig, the current one first.
-    contexts: func() -> result<list<context>, string>;
-
-    /// GET `path` on the API server of `context`, like
-    /// `/api/v1/namespaces/default/pods`; the response body (JSON, or text
-    /// for logs). Only GET: nothing in the cluster can change.
-    get: func(context: string, path: string) -> result<string, string>;
+    run: func(command: string, args: list<string>) -> result<output, string>;
 }
 
 /// An extension: views it draws, as UI trees Portix renders.
 world extension {
     import host;
-    import kubernetes;
+    import process;
 
     /// View `view` (an id from `[views.*]` in extension.toml) as a UI tree,
     /// JSON in the layout of the `ui` module of the portix-extension crate.

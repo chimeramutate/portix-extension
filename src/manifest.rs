@@ -25,9 +25,10 @@ pub enum Capability {
     Storage,
     /// HTTP requests to one origin, like `https://kibana.example.com`.
     Network(String),
-    /// Read-only requests to the clusters in the user's kubeconfig, made by
-    /// Portix: the extension never sees a token, certificate or the file.
-    Kubernetes,
+    /// Run one program on this computer, as Zed's `process:exec`: `command`
+    /// is a program name found on PATH, never a path or a shell; `args` is
+    /// the pattern its arguments must match (`*` one argument, `**` the rest).
+    ProcessExec { command: String, args: Vec<String> },
 }
 
 impl Capability {
@@ -36,9 +37,39 @@ impl Capability {
         match self {
             Capability::Storage => "Keep its own settings on this computer".into(),
             Capability::Network(origin) => format!("Connect to {origin}"),
-            Capability::Kubernetes => "Read your Kubernetes clusters (kubeconfig contexts), without changing them".into(),
+            Capability::ProcessExec { command, args } => format!("Run `{}` on this computer", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")),
         }
     }
+
+    /// Whether running `command` with `args` is what this capability grants.
+    pub fn allows(&self, command: &str, args: &[String]) -> bool {
+        let Capability::ProcessExec { command: c, args: pattern } = self else { return false };
+        if c != command {
+            return false;
+        }
+        let mut i = 0;
+        for (n, p) in pattern.iter().enumerate() {
+            if p == "**" && n + 1 == pattern.len() {
+                return true;
+            }
+            match args.get(i) {
+                Some(a) if p == "*" || p == a => i += 1,
+                _ => return false,
+            }
+        }
+        i == args.len()
+    }
+}
+
+/// A program name a capability may name: letters, digits, `-`, `_`, `.`;
+/// no path, so PATH decides which program it is, as for the user's shell.
+fn command_ok(c: &str) -> bool {
+    !c.is_empty() && c.len() <= 64 && c.chars().all(|x| x.is_ascii_alphanumeric() || matches!(x, '-' | '_' | '.')) && !c.starts_with(['.', '-'])
+}
+
+/// Whether some capability in `caps` lets the extension run this.
+pub fn may_run(caps: &[Capability], command: &str, args: &[String]) -> bool {
+    caps.iter().any(|c| c.allows(command, args))
 }
 
 /// `https://host[:port]`, or plain http for this computer only. No path, no
@@ -97,6 +128,8 @@ struct RawView {
 struct RawCapability {
     kind: String,
     origin: Option<String>,
+    command: Option<String>,
+    args: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -193,12 +226,25 @@ impl Manifest {
         }
         let mut capabilities = Vec::new();
         for c in raw.capabilities {
-            let cap = match (c.kind.as_str(), c.origin) {
-                ("storage", None) => Capability::Storage,
-                ("kubernetes", None) => Capability::Kubernetes,
-                ("network", Some(o)) => Capability::Network(origin_ok(o.trim())?.to_owned()),
-                ("network", None) => return Err("A network capability needs an origin.".into()),
-                (kind, _) => return Err(format!("Unknown capability \"{kind}\"; this Portix cannot grant it.")),
+            let cap = match (c.kind.as_str(), c.origin, c.command, c.args) {
+                ("storage", None, None, None) => Capability::Storage,
+                ("network", Some(o), None, None) => Capability::Network(origin_ok(o.trim())?.to_owned()),
+                ("network", None, ..) => return Err("A network capability needs an origin.".into()),
+                ("process:exec", None, Some(command), Some(args)) => {
+                    if !command_ok(&command) {
+                        return Err(format!("\"{command}\" is not a program name; a capability names a program, never a path."));
+                    }
+                    if args.len() > 32 || args.iter().any(|a| a.is_empty() || a.len() > 200 || a.chars().any(char::is_control)) {
+                        return Err(format!("The arguments allowed for {command} are not valid."));
+                    }
+                    if args.iter().take(args.len().saturating_sub(1)).any(|a| a == "**") {
+                        return Err("\"**\" may only be the last argument.".into());
+                    }
+                    Capability::ProcessExec { command, args }
+                }
+                ("process:exec", ..) => return Err("A process:exec capability needs a command and args.".into()),
+                (kind @ ("storage" | "network"), ..) => return Err(format!("The {kind} capability has a field it does not take.")),
+                (kind, ..) => return Err(format!("Unknown capability \"{kind}\"; this Portix cannot grant it.")),
             };
             if !capabilities.contains(&cap) {
                 capabilities.push(cap);
@@ -221,6 +267,21 @@ impl Manifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exec_patterns_match_like_zed() {
+        let cap = Capability::ProcessExec { command: "kubectl".into(), args: vec!["get".into(), "*".into(), "-o".into(), "json".into()] };
+        let a = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert!(cap.allows("kubectl", &a("get pods -o json")));
+        assert!(!cap.allows("kubectl", &a("delete pods -o json")));
+        assert!(!cap.allows("kubectl", &a("get pods -o json --extra")));
+        assert!(!cap.allows("kubectl", &a("get pods")));
+        assert!(!cap.allows("helm", &a("get pods -o json")));
+        let rest = Capability::ProcessExec { command: "kubectl".into(), args: vec!["logs".into(), "**".into()] };
+        assert!(rest.allows("kubectl", &a("logs web -n default --tail 500")));
+        assert!(!rest.allows("kubectl", &a("exec web -- sh")));
+        assert!(!may_run(&[Capability::Storage], "kubectl", &a("get pods")));
+    }
 
     const OK: &str = r#"
         id = "kibana-logs"
@@ -263,10 +324,14 @@ mod tests {
         assert!(m("").unwrap_err().contains("schema_version"), "schema_version is required");
         assert!(m("schema_version = 2").unwrap_err().contains("version 2"));
         assert!(m("schema_version = 1\nslash_commands = []").unwrap_err().contains("newer Portix"));
-        assert!(m("schema_version = 1\n[[capabilities]]\nkind = \"process:exec\"").unwrap_err().contains("Unknown capability"));
+        assert!(m("schema_version = 1\n[[capabilities]]\nkind = \"files\"").unwrap_err().contains("Unknown capability"));
         assert!(m("schema_version = 1\n[[capabilities]]\nkind = \"ssh\"").is_err(), "no SSH, ever");
         assert!(m("schema_version = 1").is_ok());
-        assert_eq!(m("schema_version = 1\n[[capabilities]]\nkind = \"kubernetes\"").unwrap().capabilities, [Capability::Kubernetes]);
+        let exec = m("schema_version = 1\n[[capabilities]]\nkind = \"process:exec\"\ncommand = \"kubectl\"\nargs = [\"get\", \"**\"]").unwrap();
+        assert_eq!(exec.capabilities[0].describe(), "Run `kubectl get **` on this computer");
+        assert!(m("schema_version = 1\n[[capabilities]]\nkind = \"process:exec\"\ncommand = \"/bin/sh\"\nargs = []").is_err(), "a path, not a program name");
+        assert!(m("schema_version = 1\n[[capabilities]]\nkind = \"process:exec\"\ncommand = \"sh\"\nargs = [\"**\", \"x\"]").is_err());
+        assert!(m("schema_version = 1\n[[capabilities]]\nkind = \"kubernetes\"").is_err(), "no special capability for one tool");
     }
 
     #[test]

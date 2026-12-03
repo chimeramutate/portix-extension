@@ -54,6 +54,39 @@ pub fn read_file(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| e.to_string())
 }
 
+/// Checks an extension's files, by path inside it: the manifest, each theme
+/// it names, and its code when it has some. Files it does not name are left out.
+pub fn from_files(mut files: std::collections::BTreeMap<String, Vec<u8>>) -> Result<Package, String> {
+    let toml = files.remove(MANIFEST).ok_or(format!("There is no {MANIFEST}, so it is not a Portix extension."))?;
+    if toml.len() as u64 > MAX_MANIFEST {
+        return Err(format!("{MANIFEST} is larger than {} KB.", MAX_MANIFEST >> 10));
+    }
+    let manifest = Manifest::parse(&String::from_utf8(toml.clone()).map_err(|_| format!("{MANIFEST} is not UTF-8 text."))?)?;
+    let mut out = vec![(MANIFEST.to_owned(), toml)];
+    for t in &manifest.terminal_themes {
+        let bytes = files.remove(t).ok_or(format!("{t} is named in {MANIFEST} but missing."))?;
+        if bytes.len() as u64 > MAX_THEME {
+            return Err(format!("{t} is larger than {} KB.", MAX_THEME >> 10));
+        }
+        ThemeFile::parse(&bytes).map_err(|e| format!("{t}: {e}"))?;
+        out.push((t.clone(), bytes));
+    }
+    match files.remove(WASM) {
+        Some(bytes) if bytes.len() as u64 > MAX_WASM => return Err(format!("{WASM} is larger than {} MB.", MAX_WASM >> 20)),
+        Some(bytes) if !bytes.starts_with(b"\0asm") => return Err(format!("{WASM} is not a WebAssembly file.")),
+        Some(bytes) => out.push((WASM.to_owned(), bytes)),
+        None if manifest.has_code() => return Err(format!("It declares a view but has no {WASM}; build the extension first.")),
+        None => {}
+    }
+    Ok(Package { manifest, files: out })
+}
+
+/// The paths an extension may contain: what `from_files` can use.
+#[cfg(feature = "tools")]
+fn wanted(path: &str) -> bool {
+    path == MANIFEST || path == WASM || crate::manifest::file_ok(path, "themes", ".json")
+}
+
 /// Reads and checks an extension folder: its manifest, each theme it names,
 /// and its code when it has some.
 pub fn read_folder(dir: &Path) -> Result<Package, String> {
@@ -62,23 +95,70 @@ pub fn read_folder(dir: &Path) -> Result<Package, String> {
     }
     let toml = read_file(&dir.join(MANIFEST), MAX_MANIFEST).map_err(|_| format!("{} has no {MANIFEST}, so it is not a Portix extension.", dir.display()))?;
     let manifest = Manifest::parse(&String::from_utf8(toml.clone()).map_err(|_| format!("{MANIFEST} is not UTF-8 text."))?)?;
-    let mut files = vec![(MANIFEST.to_owned(), toml)];
+    let mut files = std::collections::BTreeMap::from([(MANIFEST.to_owned(), toml)]);
     for t in &manifest.terminal_themes {
-        let bytes = read_file(&dir.join(t), MAX_THEME)?;
-        ThemeFile::parse(&bytes).map_err(|e| format!("{t}: {e}"))?;
-        files.push((t.clone(), bytes));
+        files.insert(t.clone(), read_file(&dir.join(t), MAX_THEME)?);
     }
-    let wasm_path = dir.join(WASM);
-    if fs::symlink_metadata(&wasm_path).is_ok() {
-        let bytes = read_file(&wasm_path, MAX_WASM)?;
-        if !bytes.starts_with(b"\0asm") {
-            return Err(format!("{WASM} is not a WebAssembly file."));
+    if fs::symlink_metadata(dir.join(WASM)).is_ok() {
+        files.insert(WASM.to_owned(), read_file(&dir.join(WASM), MAX_WASM)?);
+    }
+    from_files(files)
+}
+
+/// The package as `.tar.gz`: what the registry serves and Portix installs.
+#[cfg(feature = "tools")]
+pub fn pack(p: &Package) -> Result<Vec<u8>, String> {
+    let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    let mut tar = tar::Builder::new(gz);
+    for (path, bytes) in &p.files {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(bytes.len() as u64);
+        h.set_mode(0o644);
+        h.set_mtime(0);
+        h.set_cksum();
+        tar.append_data(&mut h, path, bytes.as_slice()).map_err(|e| e.to_string())?;
+    }
+    tar.into_inner().and_then(|gz| gz.finish()).map_err(|e| e.to_string())
+}
+
+/// Reads a downloaded `.tar.gz` in memory. Only plain files at the paths an
+/// extension may have are taken; a link, a folder escape or an oversized
+/// file fails the whole package, before anything touches the disk.
+#[cfg(feature = "tools")]
+pub fn unpack(archive: &[u8]) -> Result<Package, String> {
+    use std::io::Read;
+    let mut files = std::collections::BTreeMap::new();
+    let mut total: u64 = 0;
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
+    for entry in tar.entries().map_err(|e| format!("The package is damaged: {e}"))? {
+        let mut entry = entry.map_err(|e| format!("The package is damaged: {e}"))?;
+        let path = entry.path().map_err(|e| e.to_string())?.to_string_lossy().trim_start_matches("./").to_owned();
+        let kind = entry.header().entry_type();
+        if kind.is_dir() {
+            continue;
         }
-        files.push((WASM.to_owned(), bytes));
-    } else if manifest.has_code() {
-        return Err(format!("It declares a view but has no {WASM}; build the extension first."));
+        if !kind.is_file() || !wanted(&path) {
+            return Err(format!("The package has \"{path}\", which an extension may not contain."));
+        }
+        let size = entry.header().size().map_err(|e| e.to_string())?;
+        total += size;
+        if size > MAX_WASM || total > MAX_WASM + (1 << 20) {
+            return Err("The package is larger than an extension may be.".into());
+        }
+        let mut bytes = Vec::with_capacity(size as usize);
+        entry.by_ref().take(MAX_WASM + 1).read_to_end(&mut bytes).map_err(|e| format!("The package is damaged: {e}"))?;
+        if files.insert(path.clone(), bytes).is_some() {
+            return Err(format!("The package has {path} twice."));
+        }
     }
-    Ok(Package { manifest, files })
+    from_files(files)
+}
+
+/// The hex sha256 of `bytes`, as the registry lists it.
+#[cfg(feature = "tools")]
+pub fn sha256(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(test)]
@@ -130,6 +210,43 @@ mod tests {
         assert!(read_folder(&d).unwrap_err().contains("not a WebAssembly"));
         assert!(read_folder(&d.join("nowhere")).is_err());
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(feature = "tools")]
+    #[test]
+    fn packs_and_unpacks_the_same() {
+        let p = read_folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/harbor-theme")).unwrap();
+        let archive = pack(&p).unwrap();
+        let back = unpack(&archive).unwrap();
+        assert_eq!(back.files(), p.files());
+        assert_eq!(pack(&back).unwrap(), archive, "the same files give the same archive, so the checksum is stable");
+        assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[cfg(feature = "tools")]
+    #[test]
+    fn unpack_refuses_what_an_extension_cannot_hold() {
+        let make = |path: &str, kind: tar::EntryType| {
+            let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(kind);
+            h.set_size(if kind == tar::EntryType::Symlink { 0 } else { 3 });
+            h.set_mode(0o644);
+            if kind == tar::EntryType::Symlink {
+                h.set_link_name("/etc/passwd").unwrap();
+            }
+            // Written straight into the header: the tar crate refuses to make
+            // a hostile path, but a downloaded archive can have one.
+            let name = &mut h.as_gnu_mut().unwrap().name;
+            name[..path.len()].copy_from_slice(path.as_bytes());
+            h.set_cksum();
+            tar.append(&h, if kind == tar::EntryType::Symlink { &b""[..] } else { &b"abc"[..] }).unwrap();
+            tar.into_inner().unwrap().finish().unwrap()
+        };
+        assert!(unpack(&make("themes/x.json", tar::EntryType::Symlink)).unwrap_err().contains("may not contain"));
+        assert!(unpack(&make("notes.txt", tar::EntryType::Regular)).unwrap_err().contains("may not contain"));
+        assert!(unpack(&make("../extension.toml", tar::EntryType::Regular)).is_err());
+        assert!(unpack(b"not a gzip").is_err());
     }
 
     #[test]

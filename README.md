@@ -64,6 +64,11 @@ kind = "storage"             # keep its own settings on this computer
 [[capabilities]]
 kind = "network"
 origin = "https://kibana.example.com"   # exactly one origin per entry
+
+[[capabilities]]
+kind = "process:exec"        # run a program on this computer, as in Zed
+command = "kubectl"
+args = ["get", "**"]         # * = one argument, ** = the rest
 ```
 
 Portix refuses the install, with the reason, in these cases:
@@ -80,7 +85,7 @@ Portix refuses the install, with the reason, in these cases:
 |---|---|---|
 | `storage` | Its own settings on this computer | none |
 | `network` | HTTP requests to `origin` | An `https://` origin. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`. No path, no wildcard, no user name. |
-| `kubernetes` | Read-only requests (GET) to the clusters in the user's kubeconfig | Portix makes the request; the extension never sees a token, a certificate or the kubeconfig. |
+| `process:exec` | Running one program on this computer, as in Zed | `command` is a program name found on `PATH`, never a path. `args` is the pattern the arguments must match: `*` matches one argument, `**` (last only) matches the rest. No shell runs, so nothing is expanded. |
 
 An extension never gets the user's SSH profiles, terminals, passwords or keys. No capability grants them.
 
@@ -123,7 +128,7 @@ Add a `[views.*]` entry to `extension.toml`, then create a library crate:
 crate-type = ["cdylib"]
 
 [dependencies]
-portix-extension = { git = "https://github.com/chimeramutate/portix-extension", features = ["guest"] }
+portix-extension = { git = "https://github.com/chimeramutate/portix-extension", default-features = false, features = ["guest"] }
 serde_json = "1"
 ```
 
@@ -154,9 +159,28 @@ cp target/wasm32-wasip2/release/<crate>.wasm extension.wasm
 ### What the code can call
 
 - **`portix::extension::host::log`:** writes to Portix's log for this extension.
-- **`portix::extension::kubernetes`:** `contexts()` and `get(context, path)`. These need the `kubernetes` capability; without it, every call returns an error.
+- **`portix::extension::process::run(command, args)`:** runs a program and returns its exit status, stdout and stderr. A call that no `process:exec` capability allows returns an error.
 
 The available nodes are in [`src/ui.rs`](src/ui.rs): `column`, `row`, `text`, `button`, `select`, `table`, `log` and `empty`. Portix refuses a tree that nests deeper than 24, has more than 5000 parts or is larger than 4 MB.
+
+## Publish to the Store
+
+The Store in Portix lists the extensions in [`portix-extensions`](https://github.com/chimeramutate/portix-extensions), the way Zed lists its own. To add yours there:
+
+1. Make the package:
+
+   ```sh
+   portix-extension package my-theme --url https://github.com/you/my-theme/releases/download/v0.1.0/my-theme-0.1.0.tar.gz
+   ```
+
+   This writes `my-theme-0.1.0.tar.gz` and prints its entry: id, version, download URL, sha256 and size.
+2. Upload the `.tar.gz` as a release file at that URL.
+3. Open a pull request to `portix-extensions` that adds the entry to `extensions.json`.
+
+Portix checks two things before it installs from the Store:
+
+- the download's sha256 matches the entry;
+- the archive holds only what an extension may contain. A link, a path outside the folder or an unknown file fails the install before anything is written.
 
 ## Limits
 

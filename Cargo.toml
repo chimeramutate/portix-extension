@@ -11,13 +11,21 @@ name = "portix_extension"
 [[bin]]
 name = "portix-extension"
 path = "src/bin/portix-extension.rs"
+required-features = ["tools"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
 wit-bindgen = { version = "0.46", optional = true }
+flate2 = { version = "1", optional = true }
+tar = { version = "0.4", optional = true }
+sha2 = { version = "0.10", optional = true }
 
 [features]
+default = ["tools"]
+# Packages and the registry: what Portix and the portix-extension tool use.
+tools = ["dep:flate2", "dep:tar", "dep:sha2"]
 # For an extension's own crate: bindings to Portix, built for wasm32-wasip2.
+# Use with default-features = false.
 guest = ["dep:wit-bindgen"]

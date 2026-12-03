@@ -14,6 +14,9 @@ const HELP: &str = "portix-extension: build extensions for Portix
 Usage:
   portix-extension new <id> [--name \"Name\"]   Make a new extension folder <id>/
   portix-extension check [folder]             Check a folder the way Portix installs it (default: .)
+  portix-extension package [folder] [--url <download url>]
+                                              Make <id>-<version>.tar.gz for the Store and print
+                                              its entry for extensions.json
 
 An extension is a folder with extension.toml, files such as themes/*.json,
 and extension.wasm for code. Install it in Portix with Extensions >
@@ -69,6 +72,21 @@ fn check(dir: &Path) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
+/// Writes the Store package next to the current folder and returns its index entry.
+fn package(dir: &Path, url: Option<&str>) -> Result<String, String> {
+    let p = read_folder(dir)?;
+    let archive = portix_extension::package::pack(&p)?;
+    let name = format!("{}-{}.tar.gz", p.manifest.id, p.manifest.version);
+    std::fs::write(&name, &archive).map_err(|e| e.to_string())?;
+    let url = url.map(String::from).unwrap_or_else(|| format!("https://github.com/OWNER/REPO/releases/download/v{}/{name}", p.manifest.version));
+    let entry = portix_extension::registry::Entry::for_package(&p.manifest, url, portix_extension::package::sha256(&archive), archive.len() as u64);
+    Ok(format!(
+        "made {name} ({} KB)\nupload it as a release file, then add this to extensions.json:\n{}",
+        archive.len().div_ceil(1024),
+        serde_json::to_string_pretty(&entry).unwrap_or_default()
+    ))
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
@@ -76,6 +94,9 @@ fn main() -> ExitCode {
         ["new", id, "--name", name] => new(id, name).map(|d| format!("made {}/; edit it, then: portix-extension check {}", d.display(), d.display())),
         ["check"] => check(Path::new(".")),
         ["check", dir] => check(Path::new(dir)),
+        ["package"] => package(Path::new("."), None),
+        ["package", dir] => package(Path::new(dir), None),
+        ["package", dir, "--url", url] => package(Path::new(dir), Some(url)),
         [] | ["help"] | ["--help"] | ["-h"] => Ok(HELP.to_owned()),
         _ => Err(format!("Unknown command.\n\n{HELP}")),
     };
