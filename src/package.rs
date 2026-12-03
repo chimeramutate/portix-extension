@@ -16,6 +16,7 @@ use crate::theme::ThemeFile;
 pub const MAX_WASM: u64 = 50 << 20;
 pub const MAX_MANIFEST: u64 = 64 << 10;
 pub const MAX_THEME: u64 = 256 << 10;
+pub const MAX_ICON: u64 = 64 << 10;
 
 /// A checked extension folder, held in memory: exactly the files an install writes.
 pub struct Package {
@@ -71,6 +72,17 @@ pub fn from_files(mut files: std::collections::BTreeMap<String, Vec<u8>>) -> Res
         ThemeFile::parse(&bytes).map_err(|e| format!("{t}: {e}"))?;
         out.push((t.clone(), bytes));
     }
+    for icon in manifest.views.iter().filter_map(|v| v.icon.as_ref()) {
+        if out.iter().any(|(p, _)| p == icon) {
+            continue;
+        }
+        let bytes = files.remove(icon).ok_or(format!("{icon} is named in {MANIFEST} but missing."))?;
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(200)]).trim_start().to_lowercase();
+        if bytes.len() as u64 > MAX_ICON || !(head.starts_with("<svg") || head.starts_with("<?xml")) {
+            return Err(format!("{icon} is not an SVG of at most {} KB.", MAX_ICON >> 10));
+        }
+        out.push((icon.clone(), bytes));
+    }
     match files.remove(WASM) {
         Some(bytes) if bytes.len() as u64 > MAX_WASM => return Err(format!("{WASM} is larger than {} MB.", MAX_WASM >> 20)),
         Some(bytes) if !bytes.starts_with(b"\0asm") => return Err(format!("{WASM} is not a WebAssembly file.")),
@@ -84,7 +96,7 @@ pub fn from_files(mut files: std::collections::BTreeMap<String, Vec<u8>>) -> Res
 /// The paths an extension may contain: what `from_files` can use.
 #[cfg(feature = "tools")]
 fn wanted(path: &str) -> bool {
-    path == MANIFEST || path == WASM || crate::manifest::file_ok(path, "themes", ".json")
+    path == MANIFEST || path == WASM || crate::manifest::file_ok(path, "themes", ".json") || crate::manifest::file_ok(path, "icons", ".svg")
 }
 
 /// Reads and checks an extension folder: its manifest, each theme it names,
@@ -98,6 +110,9 @@ pub fn read_folder(dir: &Path) -> Result<Package, String> {
     let mut files = std::collections::BTreeMap::from([(MANIFEST.to_owned(), toml)]);
     for t in &manifest.terminal_themes {
         files.insert(t.clone(), read_file(&dir.join(t), MAX_THEME)?);
+    }
+    for icon in manifest.views.iter().filter_map(|v| v.icon.as_ref()) {
+        files.insert(icon.clone(), read_file(&dir.join(icon), MAX_ICON)?);
     }
     if fs::symlink_metadata(dir.join(WASM)).is_ok() {
         files.insert(WASM.to_owned(), read_file(&dir.join(WASM), MAX_WASM)?);

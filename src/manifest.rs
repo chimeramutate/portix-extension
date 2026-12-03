@@ -93,6 +93,9 @@ fn origin_ok(o: &str) -> Result<&str, String> {
 pub struct View {
     pub id: String,
     pub label: String,
+    /// Its rail icon, `icons/name.svg` in the extension. With `currentColor`
+    /// it takes the rail's colors; otherwise its own.
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -121,6 +124,7 @@ impl Manifest {
 #[serde(deny_unknown_fields)]
 struct RawView {
     label: String,
+    icon: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -222,7 +226,12 @@ impl Manifest {
             if label.is_empty() {
                 return Err(format!("View \"{id}\" has no label."));
             }
-            views.push(View { id, label });
+            if let Some(icon) = &v.icon {
+                if !file_ok(icon, "icons", ".svg") {
+                    return Err(format!("\"{icon}\" is not an icon file like icons/name.svg."));
+                }
+            }
+            views.push(View { id, label, icon: v.icon });
         }
         let mut capabilities = Vec::new();
         for c in raw.capabilities {
@@ -311,7 +320,7 @@ mod tests {
         let m = Manifest::parse(OK).unwrap();
         assert_eq!(m.id, "kibana-logs");
         assert_eq!(m.terminal_themes, ["themes/osaka.json"]);
-        assert_eq!(m.views, [View { id: "logs".into(), label: "Logs".into() }]);
+        assert_eq!(m.views, [View { id: "logs".into(), label: "Logs".into(), icon: None }]);
         assert_eq!(m.capabilities, [Capability::Storage, Capability::Network("https://kibana.example.com".into())]);
         assert!(m.has_code());
         assert_eq!(m.capabilities[1].describe(), "Connect to https://kibana.example.com");

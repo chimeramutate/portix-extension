@@ -56,6 +56,7 @@ terminal_themes = ["themes/my-theme.json"]
 
 [views.logs]                 # a screen of its own; needs extension.wasm
 label = "Logs"
+icon = "icons/logs.svg"      # its rail icon; use fill="currentColor" to follow the rail's colors
 
 # Capabilities: what it may do beyond its own files.
 [[capabilities]]

@@ -35,6 +35,28 @@ pub struct Entry {
     pub download: String,
     pub sha256: String,
     pub size: u64,
+    /// What it brings, for the Store's tags: Themes, Views, Runs programs, Network.
+    #[serde(default)]
+    pub provides: Vec<String>,
+}
+
+/// The Store's tags for a manifest, from what it declares.
+pub fn provides(m: &Manifest) -> Vec<String> {
+    use crate::manifest::Capability;
+    let mut tags = Vec::new();
+    if !m.terminal_themes.is_empty() {
+        tags.push("Themes".to_owned());
+    }
+    if !m.views.is_empty() {
+        tags.push("Views".to_owned());
+    }
+    if m.capabilities.iter().any(|c| matches!(c, Capability::ProcessExec { .. })) {
+        tags.push("Runs programs".to_owned());
+    }
+    if m.capabilities.iter().any(|c| matches!(c, Capability::Network(_))) {
+        tags.push("Network".to_owned());
+    }
+    tags
 }
 
 #[derive(Deserialize)]
@@ -57,6 +79,7 @@ impl Entry {
             download,
             sha256,
             size,
+            provides: provides(m),
         }
     }
 
@@ -106,6 +129,7 @@ mod tests {
             download: format!("https://example.com/{id}.tar.gz"),
             sha256: "a".repeat(64),
             size: 10,
+            provides: vec!["Themes".into()],
         }
     }
 
