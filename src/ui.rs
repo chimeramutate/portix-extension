@@ -47,6 +47,17 @@ pub struct Row {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Field {
+    /// The key it has in the JSON the form sends.
+    pub name: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub placeholder: String,
+    #[serde(default)]
+    pub secret: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Node {
     /// Children stacked top to bottom.
@@ -74,6 +85,14 @@ pub enum Node {
     File {
         id: String,
         label: String,
+    },
+    /// Text fields and a button. Pressing it (or Enter) sends the fields as a
+    /// JSON object, `{"name": "text", …}`, as the event value. A `secret`
+    /// field shows dots and is cleared after it is sent.
+    Form {
+        id: String,
+        fields: Vec<Field>,
+        submit: String,
     },
     /// A choice; picking one sends it as the event value.
     Select {
@@ -166,10 +185,16 @@ mod tests {
             },
             Node::Log { text: "line\n".into() },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
+            Node::Form {
+                id: "rancher".into(),
+                fields: vec![Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true }],
+                submit: "Log in".into(),
+            },
         ]);
         assert_eq!(Node::parse(&tree.to_json()).unwrap(), tree);
         assert!(tree.to_json().contains(r#""type":"select""#));
         assert!(tree.to_json().contains(r#""type":"file""#));
+        assert!(tree.to_json().contains(r#""secret":true"#));
     }
 
     #[test]

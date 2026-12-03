@@ -84,9 +84,9 @@ Portix refuses the install, with the reason, in these cases:
 
 | `kind` | Grants | Rules |
 |---|---|---|
-| `storage` | Its own settings on this computer | none |
+| `storage` | Its own settings and private files on this computer | none |
 | `network` | HTTP requests to `origin` | An `https://` origin. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`. No path, no wildcard, no user name. |
-| `process:exec` | Running one program on this computer, as in Zed | `command` is a program name found on `PATH`, never a path. `args` is the pattern the arguments must match: `*` matches one argument, `**` (last only) matches the rest. No shell runs, so nothing is expanded. |
+| `process:exec` | Running one program on this computer, as in Zed | `command` is a program name found on `PATH`, never a path. `args` is the pattern the arguments must match: `*` matches one argument, `?` one safe argument (letters, digits and `- . _ : @ / =`, not starting with `-`), `**` (last only) matches the rest. No shell runs on this computer, so nothing is expanded. Use `?` for names that reach a shell elsewhere, as `ssh host -- kubectl …` does on the server. |
 
 An extension never gets the user's SSH profiles, terminals, passwords or keys. No capability grants them.
 
@@ -162,8 +162,9 @@ cp target/wasm32-wasip2/release/<crate>.wasm extension.wasm
 - **`portix::extension::host::log`:** writes to Portix's log for this extension.
 - **`portix::extension::process::run(command, args)`:** runs a program and returns its exit status, stdout and stderr. A call that no `process:exec` capability allows returns an error.
 - **`portix::extension::storage::get(key)` / `set(key, value)`:** small text settings that stay after Portix quits, such as a list of files the user picked. It needs the `storage` capability; without it every call fails. An empty value removes the key. Portix keeps at most 64 KB per extension.
+- **`portix::extension::files::write(name, content)` / `remove(name)`:** private files in the extension's own folder (readable by this user only, at most 256 KB each), for a program that reads its settings from a file. `write` returns the full path. Same `storage` capability.
 
-The available nodes are in [`src/ui.rs`](src/ui.rs): `column`, `row`, `text`, `button`, `file`, `select`, `table`, `log` and `empty`. A `file` node is a button that opens the system's file dialog; the chosen path comes back as the event value. Portix refuses a tree that nests deeper than 24, has more than 5000 parts or is larger than 4 MB.
+The available nodes are in [`src/ui.rs`](src/ui.rs): `column`, `row`, `text`, `button`, `file`, `form`, `select`, `table`, `log` and `empty`. A `file` node is a button that opens the system's file dialog; the chosen path comes back as the event value. A `form` has text fields and a button; sending it gives the fields as a JSON object, and a `secret` field shows dots and is cleared once sent. Portix refuses a tree that nests deeper than 24, has more than 5000 parts or is larger than 4 MB.
 
 ## Publish to the Store
 

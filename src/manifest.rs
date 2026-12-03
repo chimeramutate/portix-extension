@@ -27,7 +27,8 @@ pub enum Capability {
     Network(String),
     /// Run one program on this computer, as Zed's `process:exec`: `command`
     /// is a program name found on PATH, never a path or a shell; `args` is
-    /// the pattern its arguments must match (`*` one argument, `**` the rest).
+    /// the pattern its arguments must match (`*` one argument, `?` one safe
+    /// argument, `**` the rest).
     ProcessExec { command: String, args: Vec<String> },
 }
 
@@ -35,7 +36,7 @@ impl Capability {
     /// How the install screen says it.
     pub fn describe(&self) -> String {
         match self {
-            Capability::Storage => "Keep its own settings on this computer".into(),
+            Capability::Storage => "Keep its own settings and files on this computer".into(),
             Capability::Network(origin) => format!("Connect to {origin}"),
             Capability::ProcessExec { command, args } => format!("Run `{}` on this computer", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")),
         }
@@ -53,12 +54,20 @@ impl Capability {
                 return true;
             }
             match args.get(i) {
-                Some(a) if p == "*" || p == a => i += 1,
+                Some(a) if p == "*" || p == a || (p == "?" && safe_arg(a)) => i += 1,
                 _ => return false,
             }
         }
         i == args.len()
     }
+}
+
+/// What `?` matches: one plain word that no shell reads specially and no
+/// program takes as an option. For a command that hands its arguments to a
+/// shell, as `ssh host -- kubectl …` does on the server, so a name from
+/// outside cannot add a command there.
+pub fn safe_arg(a: &str) -> bool {
+    !a.is_empty() && a.len() <= 253 && !a.starts_with('-') && a.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | ':' | '@' | '/' | '='))
 }
 
 /// A program name a capability may name: letters, digits, `-`, `_`, `.`;
@@ -290,6 +299,19 @@ mod tests {
         assert!(rest.allows("kubectl", &a("logs web -n default --tail 500")));
         assert!(!rest.allows("kubectl", &a("exec web -- sh")));
         assert!(!may_run(&[Capability::Storage], "kubectl", &a("get pods")));
+    }
+
+    #[test]
+    fn question_mark_takes_only_safe_words() {
+        let cap = Capability::ProcessExec { command: "ssh".into(), args: vec!["?".into(), "--".into(), "kubectl".into(), "--context".into(), "?".into(), "get".into(), "pods".into()] };
+        let ok = |host: &str, ctx: &str| cap.allows("ssh", &[host.into(), "--".into(), "kubectl".into(), "--context".into(), ctx.into(), "get".into(), "pods".into()]);
+        assert!(ok("deploy@web-1.example.com", "kind-rancher-cluster"));
+        assert!(ok("myserver", "arn:aws:eks:eu-west-1:123:cluster/prod"));
+        assert!(!ok("-oProxyCommand=sh", "prod"), "an option in place of the host");
+        assert!(!ok("web", "prod; rm -rf ~"), "a second command on the server");
+        assert!(!ok("web", "$(id)"));
+        assert!(!ok("web", "a b"));
+        assert!(!ok("web", ""));
     }
 
     const OK: &str = r#"
