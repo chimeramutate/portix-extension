@@ -86,7 +86,7 @@ pub enum Node {
         id: String,
         label: String,
     },
-    /// Text fields and a button. Pressing it (or Enter) sends the fields as a
+    /// Text fields and a button. Pressing the button sends the fields as a
     /// JSON object, `{"name": "text", …}`, as the event value. A `secret`
     /// field shows dots and is cleared after it is sent.
     Form {
