@@ -69,6 +69,12 @@ pub enum Node {
         #[serde(default)]
         primary: bool,
     },
+    /// A button that opens the system's file dialog; the chosen file's path
+    /// is the event value. Nothing is sent if the dialog is cancelled.
+    File {
+        id: String,
+        label: String,
+    },
     /// A choice; picking one sends it as the event value.
     Select {
         id: String,
@@ -159,9 +165,11 @@ mod tests {
                 selected: None,
             },
             Node::Log { text: "line\n".into() },
+            Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
         ]);
         assert_eq!(Node::parse(&tree.to_json()).unwrap(), tree);
         assert!(tree.to_json().contains(r#""type":"select""#));
+        assert!(tree.to_json().contains(r#""type":"file""#));
     }
 
     #[test]

@@ -161,8 +161,9 @@ cp target/wasm32-wasip2/release/<crate>.wasm extension.wasm
 
 - **`portix::extension::host::log`:** writes to Portix's log for this extension.
 - **`portix::extension::process::run(command, args)`:** runs a program and returns its exit status, stdout and stderr. A call that no `process:exec` capability allows returns an error.
+- **`portix::extension::storage::get(key)` / `set(key, value)`:** small text settings that stay after Portix quits, such as a list of files the user picked. It needs the `storage` capability; without it every call fails. An empty value removes the key. Portix keeps at most 64 KB per extension.
 
-The available nodes are in [`src/ui.rs`](src/ui.rs): `column`, `row`, `text`, `button`, `select`, `table`, `log` and `empty`. Portix refuses a tree that nests deeper than 24, has more than 5000 parts or is larger than 4 MB.
+The available nodes are in [`src/ui.rs`](src/ui.rs): `column`, `row`, `text`, `button`, `file`, `select`, `table`, `log` and `empty`. A `file` node is a button that opens the system's file dialog; the chosen path comes back as the event value. Portix refuses a tree that nests deeper than 24, has more than 5000 parts or is larger than 4 MB.
 
 ## Publish to the Store
 
