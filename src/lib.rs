@@ -6,7 +6,7 @@
 //! my-extension/
 //!   extension.toml      what it is, what it adds, what it may do
 //!   themes/*.json       terminal themes (no code)
-//!   extension.wasm      code, for views (a later Portix)
+//!   extension.wasm      code, for views
 //! ```
 //!
 //! This crate holds the rules Portix applies when it installs one: [`manifest`]

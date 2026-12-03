@@ -1,6 +1,6 @@
 # portix-extension
 
-Build extensions for [Portix](https://portix.netlify.app/), the SSH and SFTP client. An extension adds something to Portix. Today that is terminal themes; tools with their own screens, such as Kubernetes or Kibana, come with a later Portix.
+Build extensions for [Portix](https://portix.netlify.app/), the SSH and SFTP client. An extension adds something to Portix: terminal themes, or tools with their own screens, such as [Kubernetes](https://github.com/chimeramutate/portix-kubernetes).
 
 This repository has three parts:
 
@@ -35,7 +35,7 @@ To update an extension, raise its `version` and install the folder again. Portix
 my-theme/
   extension.toml       what it is, what it adds, what it may do
   themes/my-theme.json one file per terminal theme
-  extension.wasm       code, only for views (not yet run by Portix)
+  extension.wasm       code, for views
 ```
 
 Portix copies only the files the manifest names. A link (symlink) is refused anywhere in the extension, because it could point at any file on the computer.

@@ -63,7 +63,7 @@ fn check(dir: &Path) -> Result<String, String> {
         out.push(format!("    adds {themes} terminal theme{}", if themes == 1 { "" } else { "s" }));
     }
     for v in &m.views {
-        out.push(format!("    adds the view \"{}\" (runs in a later Portix)", v.label));
+        out.push(format!("    adds the view \"{}\" with a rail entry", v.label));
     }
     for c in &m.capabilities {
         out.push(format!("    may: {}", c.describe()));
