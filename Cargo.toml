@@ -2,6 +2,7 @@
 name = "portix-extension"
 version = "0.1.0"
 edition = "2024"
+license = "Apache-2.0"
 description = "Build extensions for Portix: the manifest and theme rules, and a tool to start and check an extension."
 publish = false
 
