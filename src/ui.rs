@@ -78,6 +78,14 @@ pub struct Step {
     pub detail: String,
 }
 
+/// One tab in a `tabs` strip.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tab {
+    /// Sent as the event value when the tab is clicked or closed.
+    pub id: String,
+    pub label: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Field {
     /// The key it has in the JSON the form sends.
@@ -163,6 +171,19 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<String>,
     },
+    /// Tabs in a strip, as Portix's own. Clicking one sends `id` with the
+    /// tab's id; its × sends `<id>-close` with the tab's id, when `closable`;
+    /// the + at the end sends `<id>-add`, when `add` is set (its tooltip).
+    Tabs {
+        id: String,
+        tabs: Vec<Tab>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+        #[serde(default)]
+        closable: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        add: Option<String>,
+    },
     /// Steps in a row, each done, failed or waiting, as Portix shows a
     /// connection being made.
     Steps {
@@ -219,6 +240,7 @@ impl Node {
             Node::Table { rows, .. } => 1 + rows.len(),
             Node::Cards { cards, .. } => 1 + cards.len(),
             Node::Steps { steps } => 1 + steps.len(),
+            Node::Tabs { tabs, .. } => 1 + tabs.len(),
             _ => 1,
         };
         if *count > MAX_NODES {
@@ -250,6 +272,7 @@ mod tests {
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }] },
+            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()) },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), follow: Some("tick".into()) }] },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
             Node::Form {
