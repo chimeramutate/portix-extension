@@ -194,6 +194,10 @@ pub enum Node {
         /// empty value, for all rows or none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         checked: Option<Vec<String>>,
+        /// Details to read and copy, not rows to open: long text wraps, and
+        /// clicking a cell copies its text in Portix; nothing is sent.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        copy: bool,
     },
     /// Monospaced text that scrolls, like logs, with a find bar (Cmd+F or
     /// Ctrl+F) that highlights and counts matches.
@@ -329,6 +333,7 @@ mod tests {
                 selected: None,
                 search: Some("Search pods".into()),
                 checked: Some(vec!["web-1".into()]),
+                copy: true,
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }] },
