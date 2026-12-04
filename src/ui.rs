@@ -78,12 +78,17 @@ pub struct Step {
     pub detail: String,
 }
 
-/// One line of a `log`, in columns: when, from where, what. A `status`
-/// colors the line, as for an error or a warning.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// One line of a `log`, in columns: when, its level, from where, what. A
+/// `status` colors the line, as for an error or a warning.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LogLine {
+    /// An RFC 3339 time (`2026-12-04T10:00:01.5+07:00`) is shown in the
+    /// user's local time with its day; any other text is shown as it is.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub time: String,
+    /// The line's level as a short word, like ERROR, WARN or INFO.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub level: String,
     /// What wrote it, like a pod and container.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
@@ -319,7 +324,7 @@ mod tests {
             Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()) },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], follow: Some("tick".into()) }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
-            Node::Log { text: String::new(), lines: vec![LogLine { time: "12-04 10:00:01".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error) }], follow: None },
+            Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error) }], follow: None },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
             Node::Form {
                 id: "rancher".into(),
