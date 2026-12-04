@@ -30,9 +30,9 @@ pub enum Capability {
     /// the pattern its arguments must match (`*` one argument, `?` one safe
     /// argument, `**` the rest).
     ProcessExec { command: String, args: Vec<String> },
-    /// Run one program on a server the user adds, over Portix's own SSH,
-    /// with the same patterns as `process:exec`. Portix quotes every
-    /// argument for the server's shell.
+    /// Run one program on the SSH profiles the user allows the extension to
+    /// use, over Portix's own SSH, with the same patterns as `process:exec`.
+    /// Portix quotes every argument for the server's shell.
     SshExec { command: String, args: Vec<String> },
 }
 
@@ -43,7 +43,7 @@ impl Capability {
             Capability::Storage => "Keep its own settings and files on this computer".into(),
             Capability::Network(origin) => format!("Connect to {origin}"),
             Capability::ProcessExec { command, args } => format!("Run `{}` on this computer", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")),
-            Capability::SshExec { command, args } => format!("Run `{}` on servers you add", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")),
+            Capability::SshExec { command, args } => format!("Run `{}` on SSH servers you allow", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")),
         }
     }
 

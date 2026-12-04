@@ -46,6 +46,38 @@ pub struct Row {
     pub status: Option<Status>,
 }
 
+/// One card in a `cards` grid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Card {
+    /// Sent as the event value when the card is clicked.
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subtitle: String,
+    /// A short label in the corner, like a type.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub badge: String,
+}
+
+/// How far a step got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepState {
+    Done,
+    Failed,
+    Waiting,
+}
+
+/// One step in a `steps` row.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub label: String,
+    pub state: StepState,
+    /// What it found, or why it failed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Field {
     /// The key it has in the JSON the form sends.
@@ -123,6 +155,19 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         follow: Option<String>,
     },
+    /// Cards in a grid, like Portix's SSH profiles, with a search box when
+    /// `search` is set; clicking one sends its id.
+    Cards {
+        id: String,
+        cards: Vec<Card>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
+    },
+    /// Steps in a row, each done, failed or waiting, as Portix shows a
+    /// connection being made.
+    Steps {
+        steps: Vec<Step>,
+    },
     /// A narrow column at the left, such as a list to pick from, and the
     /// rest of the page beside it. Each scrolls on its own; a log in `main`
     /// fills the height left.
@@ -172,6 +217,8 @@ impl Node {
         }
         *count += match self {
             Node::Table { rows, .. } => 1 + rows.len(),
+            Node::Cards { cards, .. } => 1 + cards.len(),
+            Node::Steps { steps } => 1 + steps.len(),
             _ => 1,
         };
         if *count > MAX_NODES {
@@ -201,6 +248,8 @@ mod tests {
                 selected: None,
                 search: Some("Search pods".into()),
             },
+            Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
+            Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }] },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), follow: Some("tick".into()) }] },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
             Node::Form {
