@@ -188,6 +188,12 @@ pub enum Node {
         /// Portix hides the rows without the typed text. Nothing is sent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<String>,
+        /// When set, each row has a checkbox, ticked for the ids listed, to
+        /// act on several rows at once. Ticking one sends `{id}-check` with
+        /// the row's id; the box in the heading sends `{id}-check` with an
+        /// empty value, for all rows or none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checked: Option<Vec<String>>,
     },
     /// Monospaced text that scrolls, like logs, with a find bar (Cmd+F or
     /// Ctrl+F) that highlights and counts matches.
@@ -322,6 +328,7 @@ mod tests {
                 rows: vec![Row { id: "web-1".into(), cells: vec!["web-1".into(), "Running".into()], status: Some(Status::Ok) }],
                 selected: None,
                 search: Some("Search pods".into()),
+                checked: Some(vec!["web-1".into()]),
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }] },
