@@ -46,6 +46,57 @@ pub struct Row {
     pub status: Option<Status>,
 }
 
+/// One card in a `cards` grid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Card {
+    /// Sent as the event value when the card is clicked.
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subtitle: String,
+    /// A short label in the corner, like a type.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub badge: String,
+}
+
+/// How far a step got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepState {
+    Done,
+    Failed,
+    Waiting,
+}
+
+/// One step in a `steps` row.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub label: String,
+    pub state: StepState,
+    /// What it found, or why it failed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
+/// One tab in a `tabs` strip.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tab {
+    /// Sent as the event value when the tab is clicked or closed.
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Field {
+    /// The key it has in the JSON the form sends.
+    pub name: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub placeholder: String,
+    #[serde(default)]
+    pub secret: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Node {
@@ -69,6 +120,20 @@ pub enum Node {
         #[serde(default)]
         primary: bool,
     },
+    /// A button that opens the system's file dialog; the chosen file's path
+    /// is the event value. Nothing is sent if the dialog is cancelled.
+    File {
+        id: String,
+        label: String,
+    },
+    /// Text fields and a button. Pressing the button sends the fields as a
+    /// JSON object, `{"name": "text", …}`, as the event value. A `secret`
+    /// field shows dots and is cleared after it is sent.
+    Form {
+        id: String,
+        fields: Vec<Field>,
+        submit: String,
+    },
     /// A choice; picking one sends it as the event value.
     Select {
         id: String,
@@ -84,10 +149,52 @@ pub enum Node {
         rows: Vec<Row>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selected: Option<String>,
+        /// When set, a search box with this label sits above the rows, and
+        /// Portix hides the rows without the typed text. Nothing is sent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
     },
-    /// Monospaced text that scrolls, like logs.
+    /// Monospaced text that scrolls, like logs, with a find bar (Cmd+F or
+    /// Ctrl+F) that highlights and counts matches.
     Log {
         text: String,
+        /// When set, Portix sends this event every 2 seconds while the log is
+        /// on screen, and keeps the newest lines in view: a live log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follow: Option<String>,
+    },
+    /// Cards in a grid, like Portix's SSH profiles, with a search box when
+    /// `search` is set; clicking one sends its id.
+    Cards {
+        id: String,
+        cards: Vec<Card>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
+    },
+    /// Tabs in a strip, as Portix's own. Clicking one sends `id` with the
+    /// tab's id; its × sends `<id>-close` with the tab's id, when `closable`;
+    /// the + at the end sends `<id>-add`, when `add` is set (its tooltip).
+    Tabs {
+        id: String,
+        tabs: Vec<Tab>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+        #[serde(default)]
+        closable: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        add: Option<String>,
+    },
+    /// Steps in a row, each done, failed or waiting, as Portix shows a
+    /// connection being made.
+    Steps {
+        steps: Vec<Step>,
+    },
+    /// A narrow column at the left, such as a list to pick from, and the
+    /// rest of the page beside it. Each scrolls on its own; a log in `main`
+    /// fills the height left.
+    Split {
+        side: Vec<Node>,
+        main: Vec<Node>,
     },
     /// Nothing to show yet: what happened and what to do next.
     Empty {
@@ -131,6 +238,9 @@ impl Node {
         }
         *count += match self {
             Node::Table { rows, .. } => 1 + rows.len(),
+            Node::Cards { cards, .. } => 1 + cards.len(),
+            Node::Steps { steps } => 1 + steps.len(),
+            Node::Tabs { tabs, .. } => 1 + tabs.len(),
             _ => 1,
         };
         if *count > MAX_NODES {
@@ -138,6 +248,7 @@ impl Node {
         }
         match self {
             Node::Column { children } | Node::Row { children } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
+            Node::Split { side, main } => side.iter().chain(main).try_for_each(|c| c.check(depth + 1, count)),
             _ => Ok(()),
         }
     }
@@ -157,11 +268,27 @@ mod tests {
                 columns: vec!["Name".into(), "Status".into()],
                 rows: vec![Row { id: "web-1".into(), cells: vec!["web-1".into(), "Running".into()], status: Some(Status::Ok) }],
                 selected: None,
+                search: Some("Search pods".into()),
             },
-            Node::Log { text: "line\n".into() },
+            Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
+            Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }] },
+            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()) },
+            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), follow: Some("tick".into()) }] },
+            Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
+            Node::Form {
+                id: "rancher".into(),
+                fields: vec![Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true }],
+                submit: "Log in".into(),
+            },
         ]);
         assert_eq!(Node::parse(&tree.to_json()).unwrap(), tree);
         assert!(tree.to_json().contains(r#""type":"select""#));
+        assert!(tree.to_json().contains(r#""type":"file""#));
+        assert!(tree.to_json().contains(r#""secret":true"#));
+        assert!(tree.to_json().contains(r#""follow":"tick""#));
+        // Older extensions, without the new fields, still read.
+        assert!(Node::parse(r#"{"type":"log","text":"x"}"#).is_ok());
+        assert!(Node::parse(r#"{"type":"table","id":"t","columns":[],"rows":[]}"#).is_ok());
     }
 
     #[test]
@@ -173,6 +300,8 @@ mod tests {
         assert!(Node::parse(&deep.to_json()).unwrap_err().contains("deeper"));
         let wide = Node::column((0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect());
         assert!(Node::parse(&wide.to_json()).unwrap_err().contains("more than"));
+        let split = Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect() };
+        assert!(Node::parse(&split.to_json()).unwrap_err().contains("more than"), "a split's parts count too");
         assert!(Node::parse(r#"{"type":"video","src":"x"}"#).is_err(), "unknown nodes are refused");
         assert!(Node::parse(r#"{"type":"text","text":"x","onclick":"y"}"#).is_err());
     }

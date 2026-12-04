@@ -27,38 +27,58 @@ pub enum Capability {
     Network(String),
     /// Run one program on this computer, as Zed's `process:exec`: `command`
     /// is a program name found on PATH, never a path or a shell; `args` is
-    /// the pattern its arguments must match (`*` one argument, `**` the rest).
+    /// the pattern its arguments must match (`*` one argument, `?` one safe
+    /// argument, `**` the rest).
     ProcessExec { command: String, args: Vec<String> },
+    /// Run one program on the SSH profiles the user allows the extension to
+    /// use, over Portix's own SSH, with the same patterns as `process:exec`.
+    /// Portix quotes every argument for the server's shell.
+    SshExec { command: String, args: Vec<String> },
 }
 
 impl Capability {
     /// How the install screen says it.
     pub fn describe(&self) -> String {
         match self {
-            Capability::Storage => "Keep its own settings on this computer".into(),
+            Capability::Storage => "Keep its own settings and files on this computer".into(),
             Capability::Network(origin) => format!("Connect to {origin}"),
             Capability::ProcessExec { command, args } => format!("Run `{}` on this computer", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")),
+            Capability::SshExec { command, args } => format!("Run `{}` on SSH servers you allow", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")),
         }
     }
 
-    /// Whether running `command` with `args` is what this capability grants.
+    /// Whether running `command` with `args` on this computer is what this capability grants.
     pub fn allows(&self, command: &str, args: &[String]) -> bool {
-        let Capability::ProcessExec { command: c, args: pattern } = self else { return false };
-        if c != command {
-            return false;
-        }
-        let mut i = 0;
-        for (n, p) in pattern.iter().enumerate() {
-            if p == "**" && n + 1 == pattern.len() {
-                return true;
-            }
-            match args.get(i) {
-                Some(a) if p == "*" || p == a => i += 1,
-                _ => return false,
-            }
-        }
-        i == args.len()
+        matches!(self, Capability::ProcessExec { command: c, args: p } if c == command && matches_pattern(p, args))
     }
+
+    /// Whether running `command` with `args` on a server is what this capability grants.
+    pub fn allows_ssh(&self, command: &str, args: &[String]) -> bool {
+        matches!(self, Capability::SshExec { command: c, args: p } if c == command && matches_pattern(p, args))
+    }
+}
+
+/// `*` one argument, `?` one safe argument, `**` the rest, anything else itself.
+fn matches_pattern(pattern: &[String], args: &[String]) -> bool {
+    let mut i = 0;
+    for (n, p) in pattern.iter().enumerate() {
+        if p == "**" && n + 1 == pattern.len() {
+            return true;
+        }
+        match args.get(i) {
+            Some(a) if p == "*" || p == a || (p == "?" && safe_arg(a)) => i += 1,
+            _ => return false,
+        }
+    }
+    i == args.len()
+}
+
+/// What `?` matches: one plain word that no shell reads specially and no
+/// program takes as an option. For a command that hands its arguments to a
+/// shell, as `ssh host -- kubectl …` does on the server, so a name from
+/// outside cannot add a command there.
+pub fn safe_arg(a: &str) -> bool {
+    !a.is_empty() && a.len() <= 253 && !a.starts_with('-') && a.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | ':' | '@' | '/' | '='))
 }
 
 /// A program name a capability may name: letters, digits, `-`, `_`, `.`;
@@ -70,6 +90,11 @@ fn command_ok(c: &str) -> bool {
 /// Whether some capability in `caps` lets the extension run this.
 pub fn may_run(caps: &[Capability], command: &str, args: &[String]) -> bool {
     caps.iter().any(|c| c.allows(command, args))
+}
+
+/// Whether some capability in `caps` lets the extension run this on a server.
+pub fn may_run_ssh(caps: &[Capability], command: &str, args: &[String]) -> bool {
+    caps.iter().any(|c| c.allows_ssh(command, args))
 }
 
 /// `https://host[:port]`, or plain http for this computer only. No path, no
@@ -239,7 +264,7 @@ impl Manifest {
                 ("storage", None, None, None) => Capability::Storage,
                 ("network", Some(o), None, None) => Capability::Network(origin_ok(o.trim())?.to_owned()),
                 ("network", None, ..) => return Err("A network capability needs an origin.".into()),
-                ("process:exec", None, Some(command), Some(args)) => {
+                (kind @ ("process:exec" | "ssh:exec"), None, Some(command), Some(args)) => {
                     if !command_ok(&command) {
                         return Err(format!("\"{command}\" is not a program name; a capability names a program, never a path."));
                     }
@@ -249,9 +274,9 @@ impl Manifest {
                     if args.iter().take(args.len().saturating_sub(1)).any(|a| a == "**") {
                         return Err("\"**\" may only be the last argument.".into());
                     }
-                    Capability::ProcessExec { command, args }
+                    if kind == "ssh:exec" { Capability::SshExec { command, args } } else { Capability::ProcessExec { command, args } }
                 }
-                ("process:exec", ..) => return Err("A process:exec capability needs a command and args.".into()),
+                (kind @ ("process:exec" | "ssh:exec"), ..) => return Err(format!("A {kind} capability needs a command and args.")),
                 (kind @ ("storage" | "network"), ..) => return Err(format!("The {kind} capability has a field it does not take.")),
                 (kind, ..) => return Err(format!("Unknown capability \"{kind}\"; this Portix cannot grant it.")),
             };
@@ -289,7 +314,23 @@ mod tests {
         let rest = Capability::ProcessExec { command: "kubectl".into(), args: vec!["logs".into(), "**".into()] };
         assert!(rest.allows("kubectl", &a("logs web -n default --tail 500")));
         assert!(!rest.allows("kubectl", &a("exec web -- sh")));
+        let ssh = Capability::SshExec { command: "kubectl".into(), args: vec!["get".into(), "*".into()] };
+        assert!(ssh.allows_ssh("kubectl", &a("get pods")) && !ssh.allows("kubectl", &a("get pods")), "ssh:exec is only for servers");
+        assert!(!cap.allows_ssh("kubectl", &a("get pods -o json")), "process:exec is only for this computer");
         assert!(!may_run(&[Capability::Storage], "kubectl", &a("get pods")));
+    }
+
+    #[test]
+    fn question_mark_takes_only_safe_words() {
+        let cap = Capability::ProcessExec { command: "ssh".into(), args: vec!["?".into(), "--".into(), "kubectl".into(), "--context".into(), "?".into(), "get".into(), "pods".into()] };
+        let ok = |host: &str, ctx: &str| cap.allows("ssh", &[host.into(), "--".into(), "kubectl".into(), "--context".into(), ctx.into(), "get".into(), "pods".into()]);
+        assert!(ok("deploy@web-1.example.com", "kind-rancher-cluster"));
+        assert!(ok("myserver", "arn:aws:eks:eu-west-1:123:cluster/prod"));
+        assert!(!ok("-oProxyCommand=sh", "prod"), "an option in place of the host");
+        assert!(!ok("web", "prod; rm -rf ~"), "a second command on the server");
+        assert!(!ok("web", "$(id)"));
+        assert!(!ok("web", "a b"));
+        assert!(!ok("web", ""));
     }
 
     const OK: &str = r#"
