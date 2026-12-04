@@ -78,6 +78,36 @@ pub struct Step {
     pub detail: String,
 }
 
+/// One line of a `log`, in columns: when, from where, what. A `status`
+/// colors the line, as for an error or a warning.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LogLine {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub time: String,
+    /// What wrote it, like a pod and container.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+}
+
+/// A link in a `nav`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NavItem {
+    /// Sent as the event value when it is clicked.
+    pub id: String,
+    pub label: String,
+}
+
+/// Links under a heading in a `nav`; no heading for an empty `label`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NavGroup {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    pub items: Vec<NavItem>,
+}
+
 /// One tab in a `tabs` strip.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tab {
@@ -157,7 +187,12 @@ pub enum Node {
     /// Monospaced text that scrolls, like logs, with a find bar (Cmd+F or
     /// Ctrl+F) that highlights and counts matches.
     Log {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         text: String,
+        /// The lines in columns, in place of `text`; only the lines in view
+        /// are drawn, so thousands stay fast.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lines: Vec<LogLine>,
         /// When set, Portix sends this event every 2 seconds while the log is
         /// on screen, and keeps the newest lines in view: a live log.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +205,14 @@ pub enum Node {
         cards: Vec<Card>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<String>,
+    },
+    /// A list of links under headings, like a cluster explorer's sections;
+    /// clicking one sends `id` with the link's id.
+    Nav {
+        id: String,
+        groups: Vec<NavGroup>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
     },
     /// Tabs in a strip, as Portix's own. Clicking one sends `id` with the
     /// tab's id; its × sends `<id>-close` with the tab's id, when `closable`;
@@ -241,6 +284,7 @@ impl Node {
             Node::Cards { cards, .. } => 1 + cards.len(),
             Node::Steps { steps } => 1 + steps.len(),
             Node::Tabs { tabs, .. } => 1 + tabs.len(),
+            Node::Nav { groups, .. } => 1 + groups.iter().map(|g| 1 + g.items.len()).sum::<usize>(),
             _ => 1,
         };
         if *count > MAX_NODES {
@@ -273,7 +317,9 @@ mod tests {
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }] },
             Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()) },
-            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), follow: Some("tick".into()) }] },
+            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], follow: Some("tick".into()) }] },
+            Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
+            Node::Log { text: String::new(), lines: vec![LogLine { time: "12-04 10:00:01".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error) }], follow: None },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
             Node::Form {
                 id: "rancher".into(),
