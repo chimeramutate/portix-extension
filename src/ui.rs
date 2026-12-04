@@ -109,10 +109,26 @@ pub enum Node {
         rows: Vec<Row>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selected: Option<String>,
+        /// When set, a search box with this label sits above the rows, and
+        /// Portix hides the rows without the typed text. Nothing is sent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
     },
-    /// Monospaced text that scrolls, like logs.
+    /// Monospaced text that scrolls, like logs, with a find bar (Cmd+F or
+    /// Ctrl+F) that highlights and counts matches.
     Log {
         text: String,
+        /// When set, Portix sends this event every 2 seconds while the log is
+        /// on screen, and keeps the newest lines in view: a live log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follow: Option<String>,
+    },
+    /// A narrow column at the left, such as a list to pick from, and the
+    /// rest of the page beside it. Each scrolls on its own; a log in `main`
+    /// fills the height left.
+    Split {
+        side: Vec<Node>,
+        main: Vec<Node>,
     },
     /// Nothing to show yet: what happened and what to do next.
     Empty {
@@ -163,6 +179,7 @@ impl Node {
         }
         match self {
             Node::Column { children } | Node::Row { children } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
+            Node::Split { side, main } => side.iter().chain(main).try_for_each(|c| c.check(depth + 1, count)),
             _ => Ok(()),
         }
     }
@@ -182,8 +199,9 @@ mod tests {
                 columns: vec!["Name".into(), "Status".into()],
                 rows: vec![Row { id: "web-1".into(), cells: vec!["web-1".into(), "Running".into()], status: Some(Status::Ok) }],
                 selected: None,
+                search: Some("Search pods".into()),
             },
-            Node::Log { text: "line\n".into() },
+            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), follow: Some("tick".into()) }] },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
             Node::Form {
                 id: "rancher".into(),
@@ -195,6 +213,10 @@ mod tests {
         assert!(tree.to_json().contains(r#""type":"select""#));
         assert!(tree.to_json().contains(r#""type":"file""#));
         assert!(tree.to_json().contains(r#""secret":true"#));
+        assert!(tree.to_json().contains(r#""follow":"tick""#));
+        // Older extensions, without the new fields, still read.
+        assert!(Node::parse(r#"{"type":"log","text":"x"}"#).is_ok());
+        assert!(Node::parse(r#"{"type":"table","id":"t","columns":[],"rows":[]}"#).is_ok());
     }
 
     #[test]
@@ -206,6 +228,8 @@ mod tests {
         assert!(Node::parse(&deep.to_json()).unwrap_err().contains("deeper"));
         let wide = Node::column((0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect());
         assert!(Node::parse(&wide.to_json()).unwrap_err().contains("more than"));
+        let split = Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect() };
+        assert!(Node::parse(&split.to_json()).unwrap_err().contains("more than"), "a split's parts count too");
         assert!(Node::parse(r#"{"type":"video","src":"x"}"#).is_err(), "unknown nodes are refused");
         assert!(Node::parse(r#"{"type":"text","text":"x","onclick":"y"}"#).is_err());
     }
