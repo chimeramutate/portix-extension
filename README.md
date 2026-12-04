@@ -84,7 +84,7 @@ Portix refuses the install, with the reason, in these cases:
 
 | `kind` | Grants | Rules |
 |---|---|---|
-| `storage` | Its own settings and private files on this computer | none |
+| `storage` | Its own settings and private files on this computer, and passwords in the system keychain | none |
 | `network` | HTTP requests to `origin` | An `https://` origin. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`. No path, no wildcard, no user name. |
 | `process:exec` | Running one program on this computer, as in Zed | `command` is a program name found on `PATH`, never a path. `args` is the pattern the arguments must match: `*` matches one argument, `?` one safe argument (letters, digits and `- . _ : @ / =`, not starting with `-`), `**` (last only) matches the rest. No shell runs on this computer, so nothing is expanded. Use `?` for names that reach a shell elsewhere, as `ssh host -- kubectl …` does on the server. |
 | `ssh:exec` | Running one program on servers the user adds, over Portix's SSH | The same `command` and `args` patterns as `process:exec`. Portix quotes each argument for the server's shell, and checks the server's host key as for any connection. |
