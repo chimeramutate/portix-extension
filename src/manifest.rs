@@ -58,7 +58,13 @@ impl Capability {
     }
 }
 
-/// `*` one argument, `?` one safe argument, `**` the rest, anything else itself.
+/// One argument: itself, or one of `a|b|c` exactly.
+fn matches_word(p: &str, a: &str) -> bool {
+    if p.contains('|') { p.split('|').any(|alt| !alt.is_empty() && alt == a) } else { p == a }
+}
+
+/// `*` one argument, `?` one safe argument, `**` the rest, `a|b` one of
+/// those, anything else itself.
 fn matches_pattern(pattern: &[String], args: &[String]) -> bool {
     let mut i = 0;
     for (n, p) in pattern.iter().enumerate() {
@@ -66,7 +72,7 @@ fn matches_pattern(pattern: &[String], args: &[String]) -> bool {
             return true;
         }
         match args.get(i) {
-            Some(a) if p == "*" || p == a || (p == "?" && safe_arg(a)) => i += 1,
+            Some(a) if p == "*" || matches_word(p, a) || (p == "?" && safe_arg(a)) => i += 1,
             _ => return false,
         }
     }
@@ -318,6 +324,11 @@ mod tests {
         assert!(ssh.allows_ssh("kubectl", &a("get pods")) && !ssh.allows("kubectl", &a("get pods")), "ssh:exec is only for servers");
         assert!(!cap.allows_ssh("kubectl", &a("get pods -o json")), "process:exec is only for this computer");
         assert!(!may_run(&[Capability::Storage], "kubectl", &a("get pods")));
+        let one_of = Capability::ProcessExec { command: "kubectl".into(), args: vec!["get".into(), "pods|deployments".into(), "-o".into(), "json".into()] };
+        assert!(one_of.allows("kubectl", &a("get pods -o json")) && one_of.allows("kubectl", &a("get deployments -o json")));
+        assert!(!one_of.allows("kubectl", &a("get secrets -o json")) && !one_of.allows("kubectl", &a("get pods|deployments -o json")) && !one_of.allows("kubectl", &a("get pods|secrets -o json")));
+        let empty = Capability::ProcessExec { command: "kubectl".into(), args: vec!["get".into(), "pods|".into()] };
+        assert!(!empty.allows("kubectl", &["get".into(), String::new()]), "an empty alternative matches nothing");
     }
 
     #[test]
