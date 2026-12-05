@@ -95,6 +95,11 @@ pub struct LogLine {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Status>,
+    /// Set on a line whose `text` was cut short: Portix offers "Show all"
+    /// on it, which sends this as an event id with an empty value. The
+    /// extension then shows the whole line, as a `log` of its own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub open: String,
 }
 
 /// A link in a `nav`.
@@ -130,6 +135,11 @@ pub struct Field {
     pub placeholder: String,
     #[serde(default)]
     pub secret: bool,
+    /// A date and time typed in the user's local time (`2026-12-05 15:04`,
+    /// seconds optional): Portix sends it as RFC 3339 with the computer's
+    /// offset (`2026-12-05T15:04:00+07:00`), or as typed when it is not one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub time: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -340,11 +350,14 @@ mod tests {
             Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()) },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()) }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
-            Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error) }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None },
+            Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into() }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
             Node::Form {
                 id: "rancher".into(),
-                fields: vec![Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true }],
+                fields: vec![
+                    Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true, time: false },
+                    Field { name: "from".into(), label: "From".into(), placeholder: String::new(), secret: false, time: true },
+                ],
                 submit: "Log in".into(),
             },
         ]);
@@ -353,6 +366,8 @@ mod tests {
         assert!(tree.to_json().contains(r#""type":"file""#));
         assert!(tree.to_json().contains(r#""secret":true"#));
         assert!(tree.to_json().contains(r#""follow":"tick""#));
+        assert!(tree.to_json().contains(r#""open":"line:7""#));
+        assert!(tree.to_json().contains(r#""time":true"#));
         // Older extensions, without the new fields, still read.
         assert!(Node::parse(r#"{"type":"log","text":"x"}"#).is_ok());
         assert!(Node::parse(r#"{"type":"table","id":"t","columns":[],"rows":[]}"#).is_ok());
