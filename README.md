@@ -47,6 +47,7 @@ id = "my-theme"              # a-z, 0-9 and -, 2 to 40 long; never changes
 name = "My theme"
 version = "0.1.0"            # 1.2.3, optionally 1.2.3-beta.1
 schema_version = 1           # the manifest layout; this Portix reads 1
+min_portix = "0.1.2"         # optional: the oldest Portix it works in
 authors = ["Jane <jane@example.com>"]
 description = "Deep blue, easy on the eyes."
 repository = "https://github.com/jane/my-theme"
@@ -78,7 +79,10 @@ Portix refuses the install, with the reason, in these cases:
 - `schema_version` is not 1;
 - the `id`, `version`, or a path is invalid;
 - a theme doesn't parse;
-- a view is declared but there is no `extension.wasm`.
+- a view is declared but there is no `extension.wasm`;
+- this Portix is older than `min_portix`.
+
+Set `min_portix` when your view uses a part of the SDK that came with a newer Portix, such as a new kind of node: an older Portix could not draw it. An already installed extension that needs a newer Portix is listed as not working, with the reason, and does not run. A Portix from before `min_portix` existed refuses it as a key it doesn't know, which also asks for a newer Portix.
 
 ### Capabilities
 
