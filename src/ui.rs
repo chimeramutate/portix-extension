@@ -95,16 +95,24 @@ pub struct LogLine {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Status>,
-    /// Set on a line whose `text` was cut short: Portix offers "Show all"
-    /// on it, which sends this as an event id with an empty value. The
-    /// extension then sends the line again with its whole text and
-    /// `expanded`, in its place, the other lines around it.
+    /// Set on a line whose `text` was cut short: under it Portix says how
+    /// much more there is, with "Show more" and "Copy line", which send this
+    /// as an event id with the value `more` or `copy`. The extension then
+    /// sends the line again with its whole text and `expanded`; for `copy`,
+    /// Portix copies it then.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub open: String,
-    /// The line is shown whole after "Show all": Portix offers "Show less"
-    /// on it, which sends `open` again.
+    /// The line is sent whole after "Show more": Portix offers "Show less",
+    /// which sends `open` with the value `less`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub expanded: bool,
+    /// Characters in the whole message, when `text` is cut short.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub total: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// A link in a `nav`.
@@ -140,11 +148,6 @@ pub struct Field {
     pub placeholder: String,
     #[serde(default)]
     pub secret: bool,
-    /// A date and time typed in the user's local time (`2026-12-05 15:04`,
-    /// seconds optional): Portix sends it as RFC 3339 with the computer's
-    /// offset (`2026-12-05T15:04:00+07:00`), or as typed when it is not one.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub time: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -273,6 +276,23 @@ pub enum Node {
         side: Vec<Node>,
         main: Vec<Node>,
     },
+    /// A time range, as Kibana picks one: a button that opens quick ranges
+    /// (`ranges`, like "Last 15 minutes") and an absolute range, a start and
+    /// an end picked on a calendar in the user's local time. Picking a quick
+    /// range sends it; applying an absolute one sends
+    /// `{"from": "<RFC 3339>", "to": "<RFC 3339>"}` with the computer's offset.
+    TimeRange {
+        id: String,
+        ranges: Vec<String>,
+        /// The quick range in use; none while `from` and `to` are.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+        /// The absolute range in use or last picked, as RFC 3339.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        from: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        to: String,
+    },
     /// Nothing to show yet: what happened and what to do next.
     Empty {
         title: String,
@@ -355,13 +375,13 @@ mod tests {
             Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()) },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()) }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
-            Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None },
+            Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
+            Node::TimeRange { id: "range".into(), ranges: vec!["Last 15 minutes".into()], selected: None, from: "2026-12-05T15:04:00+07:00".into(), to: "2026-12-05T16:04:00+07:00".into() },
             Node::Form {
                 id: "rancher".into(),
                 fields: vec![
-                    Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true, time: false },
-                    Field { name: "from".into(), label: "From".into(), placeholder: String::new(), secret: false, time: true },
+                    Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true },
                 ],
                 submit: "Log in".into(),
             },
@@ -371,8 +391,8 @@ mod tests {
         assert!(tree.to_json().contains(r#""type":"file""#));
         assert!(tree.to_json().contains(r#""secret":true"#));
         assert!(tree.to_json().contains(r#""follow":"tick""#));
-        assert!(tree.to_json().contains(r#""open":"line:7","expanded":true"#));
-        assert!(tree.to_json().contains(r#""time":true"#));
+        assert!(tree.to_json().contains(r#""open":"line:7","expanded":true,"total":9000"#));
+        assert!(tree.to_json().contains(r#""type":"time_range""#));
         // Older extensions, without the new fields, still read.
         assert!(Node::parse(r#"{"type":"log","text":"x"}"#).is_ok());
         assert!(Node::parse(r#"{"type":"table","id":"t","columns":[],"rows":[]}"#).is_ok());
