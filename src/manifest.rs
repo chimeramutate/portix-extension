@@ -152,11 +152,16 @@ fn numbers(v: &str) -> Vec<u64> {
     v.split_once('-').map_or(v, |(c, _)| c).split('.').map(|n| n.parse().unwrap_or(0)).collect()
 }
 
+/// Whether Portix `portix` is new enough for an extension needing `min_portix`.
+pub fn portix_fits(min_portix: Option<&str>, portix: &str) -> bool {
+    min_portix.is_none_or(|min| numbers(portix) >= numbers(min))
+}
+
 impl Manifest {
     /// Whether the Portix running, version `portix`, is new enough for it.
     pub fn fits(&self, portix: &str) -> Result<(), String> {
         match &self.min_portix {
-            Some(min) if numbers(portix) < numbers(min) => Err(format!("{} needs Portix {min} or later; this is Portix {portix}. Update Portix first.", self.name)),
+            Some(min) if !portix_fits(Some(min), portix) => Err(format!("{} needs Portix {min} or later; this is Portix {portix}. Update Portix first.", self.name)),
             _ => Ok(()),
         }
     }
