@@ -38,6 +38,9 @@ pub struct Entry {
     /// What it brings, for the Store's tags: Themes, Views, Runs programs, Network.
     #[serde(default)]
     pub provides: Vec<String>,
+    /// The oldest Portix this version works in, from its manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_portix: Option<String>,
 }
 
 /// The Store's tags for a manifest, from what it declares.
@@ -80,7 +83,13 @@ impl Entry {
             sha256,
             size,
             provides: provides(m),
+            min_portix: m.min_portix.clone(),
         }
+    }
+
+    /// Whether Portix `portix` can run this version.
+    pub fn fits(&self, portix: &str) -> bool {
+        crate::manifest::portix_fits(self.min_portix.as_deref(), portix)
     }
 
     fn check(&self) -> Result<(), String> {
@@ -130,6 +139,7 @@ mod tests {
             sha256: "a".repeat(64),
             size: 10,
             provides: vec!["Themes".into()],
+            min_portix: None,
         }
     }
 
@@ -144,5 +154,15 @@ mod tests {
         assert_eq!(got.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["harbor-theme", "kubernetes"]);
         assert!(parse(r#"{"schema_version":2,"extensions":[]}"#).unwrap_err().contains("Update Portix"));
         assert!(parse("[]").is_err());
+    }
+
+    #[test]
+    fn an_entry_says_which_portix_it_needs() {
+        let mut k = entry("kubernetes");
+        assert!(k.fits("0.0.1"));
+        k.min_portix = Some("0.1.2".into());
+        let back = parse(&render(&[k])).unwrap();
+        assert_eq!(back[0].min_portix.as_deref(), Some("0.1.2"), "kept through the list");
+        assert!(back[0].fits("0.1.2") && !back[0].fits("0.1.1"));
     }
 }

@@ -142,9 +142,30 @@ pub struct Manifest {
     pub terminal_themes: Vec<String>,
     pub views: Vec<View>,
     pub capabilities: Vec<Capability>,
+    /// The oldest Portix it works in, like `0.1.2`: one that draws every
+    /// part of the view it sends. None: any Portix that reads this manifest.
+    pub min_portix: Option<String>,
+}
+
+/// A version's numbers, its `-beta.1` style suffix left out.
+fn numbers(v: &str) -> Vec<u64> {
+    v.split_once('-').map_or(v, |(c, _)| c).split('.').map(|n| n.parse().unwrap_or(0)).collect()
+}
+
+/// Whether Portix `portix` is new enough for an extension needing `min_portix`.
+pub fn portix_fits(min_portix: Option<&str>, portix: &str) -> bool {
+    min_portix.is_none_or(|min| numbers(portix) >= numbers(min))
 }
 
 impl Manifest {
+    /// Whether the Portix running, version `portix`, is new enough for it.
+    pub fn fits(&self, portix: &str) -> Result<(), String> {
+        match &self.min_portix {
+            Some(min) if !portix_fits(Some(min), portix) => Err(format!("{} needs Portix {min} or later; this is Portix {portix}. Update Portix first.", self.name)),
+            _ => Ok(()),
+        }
+    }
+
     /// Whether it has code to run, and so needs `extension.wasm`.
     pub fn has_code(&self) -> bool {
         !self.views.is_empty()
@@ -186,6 +207,7 @@ struct Raw {
     views: BTreeMap<String, RawView>,
     #[serde(default)]
     capabilities: Vec<RawCapability>,
+    min_portix: Option<String>,
 }
 
 /// Lowercase letters, digits and dashes, 2 to 40 long, not starting or ending with a dash.
@@ -238,6 +260,9 @@ impl Manifest {
         }
         if !version_ok(&raw.version) {
             return Err(format!("\"{}\" is not a version like 1.2.3.", raw.version));
+        }
+        if let Some(v) = raw.min_portix.as_deref().filter(|v| !version_ok(v)) {
+            return Err(format!("min_portix \"{v}\" is not a version like 1.2.3."));
         }
         let name = clean(&raw.name, 60);
         if name.is_empty() {
@@ -300,6 +325,7 @@ impl Manifest {
             terminal_themes: raw.terminal_themes,
             views,
             capabilities,
+            min_portix: raw.min_portix,
         })
     }
 }
@@ -307,6 +333,17 @@ impl Manifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn min_portix_turns_away_an_older_portix() {
+        let m = |extra: &str| Manifest::parse(&format!("id = \"ok\"\nname = \"Kube\"\nversion = \"1.0.0\"\nschema_version = 1\n{extra}"));
+        let any = m("").unwrap();
+        assert!(any.fits("0.0.1").is_ok(), "no minimum: any Portix");
+        let k = m("min_portix = \"0.1.10\"").unwrap();
+        assert!(k.fits("0.1.10").is_ok() && k.fits("0.2.0").is_ok() && k.fits("0.1.10-beta.1").is_ok());
+        assert!(k.fits("0.1.9").unwrap_err().contains("needs Portix 0.1.10 or later; this is Portix 0.1.9"), "numbers, not text: 0.1.9 is older than 0.1.10");
+        assert!(m("min_portix = \"latest\"").unwrap_err().contains("not a version"));
+    }
 
     #[test]
     fn exec_patterns_match_like_zed() {
