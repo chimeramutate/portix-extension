@@ -13,6 +13,8 @@ pub const MAX_DEPTH: usize = 24;
 pub const MAX_NODES: usize = 5000;
 /// Most bytes of JSON in one tree.
 pub const MAX_BYTES: usize = 4 << 20;
+/// Most tiles in a `hotbar`.
+pub const MAX_HOTBAR: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -133,6 +135,23 @@ pub struct NavGroup {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
     pub items: Vec<NavItem>,
+}
+
+/// A tile in a `hotbar`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HotbarItem {
+    /// Sent in the event value; unique in its hotbar.
+    pub id: String,
+    /// What the tile shows: at most 3 letters, such as initials.
+    pub short: String,
+    /// The tile's fill, as 0xRRGGBB; the letters are white.
+    pub color: u32,
+    /// The full name, shown when the pointer rests on the tile.
+    pub title: String,
+    /// What went wrong there last, if anything: a red dot on the tile, the
+    /// text under the name in its tooltip.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub alert: String,
 }
 
 /// One tab in a `tabs` strip.
@@ -302,6 +321,20 @@ pub enum Node {
         title: String,
         text: String,
     },
+    /// A column of tiles at the far left, such as the clusters a user
+    /// opened, and `main` beside it. Events carry the node's `id` and:
+    /// `open:<tile id>` for a click, `remove:<tile id>` from the tile's
+    /// right-click menu, `move:<tile id>:<n>` when it is dragged to place
+    /// `n`, and `add` for the + tile shown when `add` is set.
+    Hotbar {
+        id: String,
+        items: Vec<HotbarItem>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        add: bool,
+        main: Box<Node>,
+    },
 }
 
 impl Node {
@@ -343,14 +376,27 @@ impl Node {
             Node::Steps { steps } => 1 + steps.len(),
             Node::Tabs { tabs, .. } => 1 + tabs.len(),
             Node::Nav { groups, .. } => 1 + groups.iter().map(|g| 1 + g.items.len()).sum::<usize>(),
+            Node::Hotbar { items, .. } => 1 + items.len(),
             _ => 1,
         };
+        if let Node::Hotbar { items, .. } = self {
+            if items.len() > MAX_HOTBAR {
+                return Err(format!("The hotbar has more than {MAX_HOTBAR} tiles."));
+            }
+            if let Some(t) = items.iter().find(|t| t.short.chars().count() > 3) {
+                return Err(format!("The tile \"{}\" shows more than 3 letters.", t.short));
+            }
+            if items.iter().enumerate().any(|(i, t)| items[..i].iter().any(|u| u.id == t.id)) {
+                return Err("Two hotbar tiles have the same id.".into());
+            }
+        }
         if *count > MAX_NODES {
             return Err(format!("The view has more than {MAX_NODES} parts."));
         }
         match self {
             Node::Column { children } | Node::Row { children } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
             Node::Split { side, main } => side.iter().chain(main).try_for_each(|c| c.check(depth + 1, count)),
+            Node::Hotbar { main, .. } => main.check(depth + 1, count),
             _ => Ok(()),
         }
     }
@@ -416,4 +462,39 @@ mod tests {
         assert!(Node::parse(r#"{"type":"video","src":"x"}"#).is_err(), "unknown nodes are refused");
         assert!(Node::parse(r#"{"type":"text","text":"x","onclick":"y"}"#).is_err());
     }
+
+    fn tile(id: &str, short: &str) -> HotbarItem {
+        HotbarItem { id: id.into(), short: short.into(), color: 0x3b82f6, title: id.into(), alert: String::new() }
+    }
+
+    #[test]
+    fn a_tile_without_an_alert_reads_as_fine() {
+        let json = r#"{"type":"hotbar","id":"h","items":[{"id":"a","short":"A","color":255,"title":"a"}],"main":{"type":"text","text":"x"}}"#;
+        let Node::Hotbar { items, .. } = Node::parse(json).unwrap() else { panic!() };
+        assert_eq!(items[0].alert, "");
+        let warned = HotbarItem { alert: "connection refused".into(), ..tile("b", "B") };
+        assert!(serde_json::to_string(&warned).unwrap().contains("connection refused"));
+    }
+
+    fn bar(items: Vec<HotbarItem>, main: Node) -> Node {
+        Node::Hotbar { id: "clusters".into(), items, selected: None, add: false, main: Box::new(main) }
+    }
+
+    #[test]
+    fn hotbar_round_trips_and_its_main_is_checked() {
+        let h = Node::Hotbar { id: "clusters".into(), items: vec![tile("local/dev", "DV")], selected: Some("local/dev".into()), add: true, main: Box::new(Node::text("x", TextStyle::Body)) };
+        assert_eq!(Node::parse(&h.to_json()).unwrap(), h);
+        let deep = bar(vec![], Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect() });
+        assert!(Node::parse(&deep.to_json()).is_err(), "the parts inside main count");
+    }
+
+    #[test]
+    fn hotbar_refuses_long_shorts_duplicate_ids_and_too_many_items() {
+        let x = || Node::text("x", TextStyle::Body);
+        assert!(Node::parse(&bar(vec![tile("a", "ABCD")], x()).to_json()).is_err());
+        assert!(Node::parse(&bar(vec![tile("a", "ÜÖÄ")], x()).to_json()).is_ok(), "three letters, however many bytes");
+        assert!(Node::parse(&bar(vec![tile("a", "A"), tile("a", "B")], x()).to_json()).is_err());
+        assert!(Node::parse(&bar((0..=MAX_HOTBAR).map(|i| tile(&i.to_string(), "A")).collect(), x()).to_json()).is_err());
+    }
+
 }
