@@ -257,6 +257,11 @@ pub enum Node {
         /// on screen, and keeps the newest lines in view: a live log.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         follow: Option<String>,
+        /// When set, Portix sends this event when the log is scrolled up to
+        /// its first line, so older lines can be put before the ones shown;
+        /// the list keeps its place. Leave it unset once there are no more.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        older: Option<String>,
     },
     /// Cards in a grid, like Portix's SSH profiles, with a search box when
     /// `search` is set; clicking one sends its id.
@@ -423,9 +428,9 @@ mod tests {
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }] },
             Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()) },
-            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()) }] },
+            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
-            Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None },
+            Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
             Node::TimeRange { id: "range".into(), ranges: vec!["Last 15 minutes".into()], selected: None, from: "2026-12-05T15:04:00+07:00".into(), to: "2026-12-05T16:04:00+07:00".into() },
             Node::Form {
