@@ -296,6 +296,10 @@ pub enum Node {
     /// connection being made.
     Steps {
         steps: Vec<Step>,
+        /// When set, Portix sends this event as soon as the steps are on
+        /// screen, so the next step runs while they show.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<String>,
     },
     /// A narrow column at the left, such as a list to pick from, and the
     /// rest of the page beside it. Each scrolls on its own; a log in `main`
@@ -378,7 +382,7 @@ impl Node {
         *count += match self {
             Node::Table { rows, .. } => 1 + rows.len(),
             Node::Cards { cards, .. } => 1 + cards.len(),
-            Node::Steps { steps } => 1 + steps.len(),
+            Node::Steps { steps, .. } => 1 + steps.len(),
             Node::Tabs { tabs, .. } => 1 + tabs.len(),
             Node::Nav { groups, .. } => 1 + groups.iter().map(|g| 1 + g.items.len()).sum::<usize>(),
             Node::Hotbar { items, .. } => 1 + items.len(),
@@ -426,7 +430,7 @@ mod tests {
                 copy: true,
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
-            Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }] },
+            Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }], next: Some("dial".into()) },
             Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()) },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
