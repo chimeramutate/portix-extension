@@ -148,6 +148,10 @@ pub struct HotbarItem {
     pub color: u32,
     /// The full name, shown when the pointer rests on the tile.
     pub title: String,
+    /// What went wrong there last, if anything: a red dot on the tile, the
+    /// text under the name in its tooltip.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub alert: String,
 }
 
 /// One tab in a `tabs` strip.
@@ -460,7 +464,16 @@ mod tests {
     }
 
     fn tile(id: &str, short: &str) -> HotbarItem {
-        HotbarItem { id: id.into(), short: short.into(), color: 0x3b82f6, title: id.into() }
+        HotbarItem { id: id.into(), short: short.into(), color: 0x3b82f6, title: id.into(), alert: String::new() }
+    }
+
+    #[test]
+    fn a_tile_without_an_alert_reads_as_fine() {
+        let json = r#"{"type":"hotbar","id":"h","items":[{"id":"a","short":"A","color":255,"title":"a"}],"main":{"type":"text","text":"x"}}"#;
+        let Node::Hotbar { items, .. } = Node::parse(json).unwrap() else { panic!() };
+        assert_eq!(items[0].alert, "");
+        let warned = HotbarItem { alert: "connection refused".into(), ..tile("b", "B") };
+        assert!(serde_json::to_string(&warned).unwrap().contains("connection refused"));
     }
 
     fn bar(items: Vec<HotbarItem>, main: Node) -> Node {
