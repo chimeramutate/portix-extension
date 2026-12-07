@@ -301,6 +301,19 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<String>,
     },
+    /// Nothing drawn: while it is on screen Portix sends `event` every 2
+    /// seconds, as for a live log, so a page that is changing (pods being
+    /// replaced) keeps itself up to date. Leave it out once nothing changes.
+    Refresh { event: String },
+    /// A question over the page, in a dialog that blocks the rest until it
+    /// is answered: `confirm` labels the button that sends `id` with `yes`;
+    /// Cancel sends `id` with an empty value.
+    Confirm {
+        id: String,
+        title: String,
+        text: String,
+        confirm: String,
+    },
     /// A narrow column at the left, such as a list to pick from, and the
     /// rest of the page beside it. Each scrolls on its own; a log in `main`
     /// fills the height left.
@@ -436,6 +449,8 @@ mod tests {
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
+            Node::Refresh { event: "rollout".into() },
+            Node::Confirm { id: "redeploy".into(), title: "Redeploy 2 deployments?".into(), text: "Their pods are replaced one by one.".into(), confirm: "Redeploy 2".into() },
             Node::TimeRange { id: "range".into(), ranges: vec!["Last 15 minutes".into()], selected: None, from: "2026-12-05T15:04:00+07:00".into(), to: "2026-12-05T16:04:00+07:00".into() },
             Node::Form {
                 id: "rancher".into(),
