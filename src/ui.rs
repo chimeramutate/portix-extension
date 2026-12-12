@@ -296,6 +296,10 @@ pub struct Style {
     pub bottom: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<f32>,
+    /// Drawn over everything else on the page, as a dropdown below its
+    /// button; with `absolute` it takes no room where it sits.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub float: bool,
 }
 
 fn is_column(d: &Direction) -> bool {
@@ -323,6 +327,16 @@ pub struct Key {
     pub event: String,
 }
 
+/// What a `box` with `pick` asks for when clicked: the system's file
+/// dialog, sending the chosen file's path, or its text (at most 4 MB of
+/// UTF-8), as `click`'s value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pick {
+    Path,
+    Text,
+}
+
 /// A line in a `tree`: a leaf, or a branch with `children`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TreeItem {
@@ -346,6 +360,21 @@ pub struct TreeItem {
     /// key on a focused line picks its "Delete".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<String>,
+    /// The label shows as a text field with its name selected, for a
+    /// rename: Enter sends `<tree id>-rename` with `{"item": <id>, "name":
+    /// <typed>}`, and Escape sends it with the label unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub editing: bool,
+    /// A branch that is also something to open, like a collection: a click
+    /// on its line sends its id as a leaf's does and it can be `selected`;
+    /// its caret opens and closes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opens: bool,
+    /// The item can be dragged onto another line of the tree: dropping it
+    /// sends `<tree id>-move` with `{"item": <its id>, "to": <that line's
+    /// id>}`, and the extension decides what the move means.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drag: bool,
 }
 
 impl TreeItem {
@@ -584,7 +613,9 @@ pub enum Node {
     /// drawn as `style` says. With `click`, a click sends that event with
     /// `value`; with `copy`, a click puts that text on the clipboard in
     /// Portix. `keys` maps keystrokes like "cmd-f" or "escape" to events,
-    /// sent while the focus is inside the box.
+    /// sent while the focus is inside the box. With `pick`, a click opens
+    /// the file dialog first and `click` carries the file; nothing is sent
+    /// if the dialog is cancelled.
     Box {
         #[serde(default)]
         style: Style,
@@ -601,6 +632,8 @@ pub enum Node {
         tip: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<Key>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pick: Option<Pick>,
     },
     /// A primitive: text drawn as `style` says, with `marks` colouring ranges.
     Label {
@@ -802,6 +835,7 @@ mod tests {
             copy: None,
             tip: Some("Find".into()),
             keys: vec![Key { keys: "escape".into(), event: "find-close".into() }],
+            pick: Some(Pick::Text),
         };
         let text = "ab Ann cd";
         let body = Node::Scroll { id: "body".into(), style: Style { grow: true, ..Style::default() }, children: vec![Node::Label { text: text.into(), style: Style { mono: true, ..Style::default() }, marks: vec![Mark { start: 3, end: 6, background: Token::Amber, text_color: Some(Token::Bg) }] }], lazy: true };
