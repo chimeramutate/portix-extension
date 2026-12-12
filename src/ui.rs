@@ -162,6 +162,19 @@ pub struct Tab {
     pub label: String,
 }
 
+/// A row of a `pairs` editor.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pair {
+    pub key: String,
+    pub value: String,
+    #[serde(default = "yes")]
+    pub on: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Field {
     /// The key it has in the JSON the form sends.
@@ -228,7 +241,30 @@ pub enum Node {
     Form {
         id: String,
         fields: Vec<Field>,
+        /// The button's label; empty for none, in a form with `change`.
         submit: String,
+        /// The fields side by side with the button at the end, without
+        /// labels, as an address bar; it takes the row's width left.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        inline: bool,
+        /// When set, Portix sends this event with the fields (the same JSON
+        /// as the button) a moment after the user stops typing, so edits
+        /// are kept without pressing the button.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<String>,
+    },
+    /// Rows of a key and a value to edit, each with a box that turns it on
+    /// or off and a × that removes it, and an empty row at the end that
+    /// adds one: query parameters, headers. Each change sends `id` with
+    /// all the rows as a JSON list of `{"key", "value", "on"}`.
+    Pairs {
+        id: String,
+        rows: Vec<Pair>,
+        /// What the key and value columns say when empty, such as Key and Value.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        key_label: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        value_label: String,
     },
     /// A choice; picking one sends it as the event value.
     Select {
@@ -414,6 +450,7 @@ impl Node {
         }
         *count += match self {
             Node::Table { rows, .. } => 1 + rows.len(),
+            Node::Pairs { rows, .. } => 1 + rows.len(),
             Node::Cards { cards, .. } => 1 + cards.len(),
             Node::Steps { steps, .. } => 1 + steps.len(),
             Node::Tabs { tabs, .. } => 1 + tabs.len(),
@@ -481,8 +518,13 @@ mod tests {
                     Field { name: "body".into(), label: "Body".into(), value: "{\n}".into(), multiline: true, ..Default::default() },
                 ],
                 submit: "Log in".into(),
+                inline: false,
+                change: None,
             },
+            Node::Form { id: "url".into(), fields: vec![Field { name: "url".into(), label: "URL".into(), ..Default::default() }], submit: "Send".into(), inline: true, change: Some("url-edit".into()) },
+            Node::Pairs { id: "headers".into(), rows: vec![Pair { key: "Accept".into(), value: "*/*".into(), on: false }], key_label: "Key".into(), value_label: "Value".into() },
         ]);
+        assert!(Node::parse(r#"{"type":"pairs","id":"p","rows":[{"key":"a","value":"b"}]}"#).is_ok_and(|n| matches!(n, Node::Pairs { rows, .. } if rows[0].on)), "a row is on unless it says");
         assert_eq!(Node::parse(&tree.to_json()).unwrap(), tree);
         assert!(tree.to_json().contains(r#""type":"select""#));
         assert!(tree.to_json().contains(r#""type":"file""#));
