@@ -41,6 +41,7 @@ impl Capability {
     pub fn describe(&self) -> String {
         match self {
             Capability::Storage => "Keep its own settings and files on this computer".into(),
+            Capability::Network(origin) if origin == ANY_ORIGIN => "Connect to any web address you send a request to".into(),
             Capability::Network(origin) => format!("Connect to {origin}"),
             Capability::ProcessExec { command, args } => format!("Run `{}` on this computer", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")),
             Capability::SshExec { command, args } => format!("Run `{}` on SSH servers you allow", std::iter::once(command.as_str()).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")),
@@ -105,6 +106,18 @@ pub fn may_run_ssh(caps: &[Capability], command: &str, args: &[String]) -> bool 
 
 /// `https://host[:port]`, or plain http for this computer only. No path, no
 /// wildcard: a capability names exactly one place.
+/// A `network` origin that allows every http(s) address, for an HTTP client.
+pub const ANY_ORIGIN: &str = "*";
+
+/// Whether a `network` capability lets a request go to `url`: its origin is
+/// the url's scheme, host and port, or it is [`ANY_ORIGIN`].
+pub fn may_connect(capabilities: &[Capability], url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else { return false };
+    let origin = format!("{scheme}://{}", rest.split(['/', '?', '#']).next().unwrap_or_default());
+    (scheme == "http" || scheme == "https")
+        && capabilities.iter().any(|c| matches!(c, Capability::Network(o) if o == ANY_ORIGIN || o.eq_ignore_ascii_case(&origin)))
+}
+
 fn origin_ok(o: &str) -> Result<&str, String> {
     let bad = || Err(format!("\"{o}\" is not an origin like https://example.com"));
     let Some((scheme, rest)) = o.split_once("://") else { return bad() };
@@ -293,6 +306,7 @@ impl Manifest {
         for c in raw.capabilities {
             let cap = match (c.kind.as_str(), c.origin, c.command, c.args) {
                 ("storage", None, None, None) => Capability::Storage,
+                ("network", Some(o), None, None) if o.trim() == ANY_ORIGIN => Capability::Network(ANY_ORIGIN.into()),
                 ("network", Some(o), None, None) => Capability::Network(origin_ok(o.trim())?.to_owned()),
                 ("network", None, ..) => return Err("A network capability needs an origin.".into()),
                 (kind @ ("process:exec" | "ssh:exec"), None, Some(command), Some(args)) => {
@@ -403,6 +417,17 @@ mod tests {
         [[capabilities]]
         kind = "storage"
     "#;
+
+    #[test]
+    fn any_origin_reaches_every_address_and_one_origin_only_its_own() {
+        let any = Manifest::parse("id = \"ok\"\nname = \"n\"\nversion = \"1.0.0\"\nschema_version = 1\n[[capabilities]]\nkind = \"network\"\norigin = \"*\"").unwrap();
+        assert!(may_connect(&any.capabilities, "http://10.0.0.5:8080/api?x=1"));
+        assert!(!may_connect(&any.capabilities, "file:///etc/passwd"));
+        let one = [Capability::Network("https://api.example.com".into())];
+        assert!(may_connect(&one, "https://api.example.com/v1/users"));
+        assert!(!may_connect(&one, "https://api.example.com.evil.io/"));
+        assert!(!may_connect(&[], "https://api.example.com/"));
+    }
 
     #[test]
     fn reads_a_zed_style_manifest() {

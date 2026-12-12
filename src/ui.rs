@@ -162,7 +162,7 @@ pub struct Tab {
     pub label: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Field {
     /// The key it has in the JSON the form sends.
     pub name: String,
@@ -171,6 +171,13 @@ pub struct Field {
     pub placeholder: String,
     #[serde(default)]
     pub secret: bool,
+    /// The text it starts with. What the user types stays across redraws
+    /// while this stays the same; a different value replaces it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub value: String,
+    /// Several lines, as a request body: Enter starts a new line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multiline: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -201,6 +208,19 @@ pub enum Node {
     File {
         id: String,
         label: String,
+        /// The file's text is the event value in place of its path, for a
+        /// file to import; Portix reads at most 4 MB of UTF-8 text.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        read: bool,
+    },
+    /// A button that opens the system's save dialog, starting at `name`,
+    /// and writes `content` to the file chosen: an export. Its name is the
+    /// event value; nothing is sent if the dialog is cancelled.
+    Save {
+        id: String,
+        label: String,
+        name: String,
+        content: String,
     },
     /// Text fields and a button. Pressing the button sends the fields as a
     /// JSON object, `{"name": "text", …}`, as the event value. A `secret`
@@ -448,14 +468,17 @@ mod tests {
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
-            Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
+            Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into(), read: false },
+            Node::File { id: "import".into(), label: "Import…".into(), read: true },
+            Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into() },
             Node::Refresh { event: "rollout".into() },
             Node::Confirm { id: "redeploy".into(), title: "Redeploy 2 deployments?".into(), text: "Their pods are replaced one by one.".into(), confirm: "Redeploy 2".into() },
             Node::TimeRange { id: "range".into(), ranges: vec!["Last 15 minutes".into()], selected: None, from: "2026-12-05T15:04:00+07:00".into(), to: "2026-12-05T16:04:00+07:00".into() },
             Node::Form {
                 id: "rancher".into(),
                 fields: vec![
-                    Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true },
+                    Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true, ..Default::default() },
+                    Field { name: "body".into(), label: "Body".into(), value: "{\n}".into(), multiline: true, ..Default::default() },
                 ],
                 submit: "Log in".into(),
             },
