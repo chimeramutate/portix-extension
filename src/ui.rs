@@ -162,7 +162,245 @@ pub struct Tab {
     pub label: String,
 }
 
+/// A colour from Portix's theme, so a page follows light and dark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Token {
+    Bg,
+    Surface,
+    SurfaceCard,
+    SurfaceDark,
+    Border,
+    Text,
+    Muted,
+    Accent,
+    Amber,
+    Danger,
+    Selected,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    #[default]
+    Column,
+    Row,
+}
+
+/// Where children sit across a box (`align`) or along it (`justify`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Start,
+    Center,
+    End,
+    /// `justify` only: the space shared between the children.
+    Between,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextSize {
+    Xs,
+    Sm,
+    Base,
+}
+
+/// Colours while the pointer is over the part.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hover {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<Token>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<Token>,
+}
+
+fn no_size(n: &f32) -> bool {
+    *n == 0.
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// How a primitive part looks. Every field is optional: what is left out
+/// is not applied. Sizes are pixels; Portix keeps spacing within 0–64 and
+/// sizes within 0–4096.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Style {
+    /// Children top to bottom (column, the default) or side by side (row).
+    #[serde(default, skip_serializing_if = "is_column")]
+    pub direction: Direction,
+    #[serde(default, skip_serializing_if = "no_size")]
+    pub gap: f32,
+    #[serde(default, skip_serializing_if = "no_size")]
+    pub padding_x: f32,
+    #[serde(default, skip_serializing_if = "no_size")]
+    pub padding_y: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<Place>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub justify: Option<Place>,
+    /// Children go on to a new line when they do not fit.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wrap: bool,
+    /// Takes the room left in its parent.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub grow: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f32>,
+    /// As wide or as tall as its parent.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub full_width: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub full_height: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_height: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<Token>,
+    /// A 1 px line around it in this colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<Token>,
+    #[serde(default, skip_serializing_if = "no_size")]
+    pub radius: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<Token>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_size: Option<TextSize>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bold: bool,
+    /// Monospaced, for machine output.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mono: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hover: Option<Hover>,
+    /// Laid over its parent at `top`/`right`/`bottom`/`left` instead of in
+    /// the flow, as a panel in a corner.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub absolute: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<f32>,
+    /// Drawn over everything else on the page, as a dropdown below its
+    /// button; with `absolute` it takes no room where it sits.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub float: bool,
+}
+
+fn is_column(d: &Direction) -> bool {
+    *d == Direction::Column
+}
+
+/// Colours on a range of a label's text, as find marks its matches.
+/// `start` and `end` are byte offsets into the text.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mark {
+    pub start: usize,
+    pub end: usize,
+    pub background: Token,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<Token>,
+}
+
+/// A keystroke a `box` listens for, such as "cmd-f" or "escape", and the
+/// event it sends.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Key {
+    pub keys: String,
+    pub event: String,
+}
+
+/// What a `box` with `pick` asks for when clicked: the system's file
+/// dialog, sending the chosen file's path, or its text (at most 4 MB of
+/// UTF-8), as `click`'s value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pick {
+    Path,
+    Text,
+}
+
+/// A line in a `tree`: a leaf, or a branch with `children`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TreeItem {
+    /// Sent as the event value when a leaf is clicked; a click on a branch
+    /// opens or closes it.
+    pub id: String,
+    pub label: String,
+    /// Short text before the label, such as "GET"; its color comes from
+    /// `tone`, and the text always shows, so color is never the only sign.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tag: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Status>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<TreeItem>,
+    /// A branch shown open at first; the user can close it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
+    /// What a right click offers, such as "Delete". Picking one sends
+    /// `<tree id>-menu` with `{"item": <id>, "action": <label>}`; the Delete
+    /// key on a focused line picks its "Delete".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<String>,
+    /// The label shows as a text field with its name selected, for a
+    /// rename: Enter sends `<tree id>-rename` with `{"item": <id>, "name":
+    /// <typed>}`, and Escape sends it with the label unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub editing: bool,
+    /// A branch that is also something to open, like a collection: a click
+    /// on its line sends its id as a leaf's does and it can be `selected`;
+    /// its caret opens and closes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opens: bool,
+    /// The item can be dragged onto another line of the tree: dropping it
+    /// sends `<tree id>-move` with `{"item": <its id>, "to": <that line's
+    /// id>}`, and the extension decides what the move means.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drag: bool,
+}
+
+impl TreeItem {
+    fn depth(&self) -> usize {
+        1 + self.children.iter().map(TreeItem::depth).max().unwrap_or(0)
+    }
+
+    fn count(&self) -> usize {
+        1 + self.children.iter().map(TreeItem::count).sum::<usize>()
+    }
+}
+
+/// A row of a `pairs` editor.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pair {
+    pub key: String,
+    pub value: String,
+    #[serde(default = "yes")]
+    pub on: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Field {
     /// The key it has in the JSON the form sends.
     pub name: String,
@@ -171,6 +409,13 @@ pub struct Field {
     pub placeholder: String,
     #[serde(default)]
     pub secret: bool,
+    /// The text it starts with. What the user types stays across redraws
+    /// while this stays the same; a different value replaces it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub value: String,
+    /// Several lines, as a request body: Enter starts a new line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multiline: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -201,6 +446,19 @@ pub enum Node {
     File {
         id: String,
         label: String,
+        /// The file's text is the event value in place of its path, for a
+        /// file to import; Portix reads at most 4 MB of UTF-8 text.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        read: bool,
+    },
+    /// A button that opens the system's save dialog, starting at `name`,
+    /// and writes `content` to the file chosen: an export. Its name is the
+    /// event value; nothing is sent if the dialog is cancelled.
+    Save {
+        id: String,
+        label: String,
+        name: String,
+        content: String,
     },
     /// Text fields and a button. Pressing the button sends the fields as a
     /// JSON object, `{"name": "text", …}`, as the event value. A `secret`
@@ -208,12 +466,43 @@ pub enum Node {
     Form {
         id: String,
         fields: Vec<Field>,
+        /// The button's label; empty for none, in a form with `change`.
         submit: String,
+        /// The fields side by side with the button at the end, without
+        /// labels, as an address bar; it takes the row's width left.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        inline: bool,
+        /// When set, Portix sends this event with the fields (the same JSON
+        /// as the button) a moment after the user stops typing, so edits
+        /// are kept without pressing the button.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<String>,
+    },
+    /// Rows of a key and a value to edit, each with a box that turns it on
+    /// or off and a × that removes it, and an empty row at the end that
+    /// adds one: query parameters, headers. Each change sends `id` with
+    /// all the rows as a JSON list of `{"key", "value", "on"}`.
+    Pairs {
+        id: String,
+        rows: Vec<Pair>,
+        /// What the key and value columns say when empty, such as Key and Value.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        key_label: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        value_label: String,
     },
     /// A choice; picking one sends it as the event value.
     Select {
         id: String,
         label: String,
+        options: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+    },
+    /// A few short options side by side as radio buttons, as a request's
+    /// body type is picked; picking one sends it as the event value.
+    Choice {
+        id: String,
         options: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selected: Option<String>,
@@ -262,6 +551,12 @@ pub enum Node {
         /// the list keeps its place. Leave it unset once there are no more.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         older: Option<String>,
+    },
+    /// Text to read, such as an answer's body: it scrolls with a scrollbar,
+    /// Cmd+F or Ctrl+F opens a find bar over it, and clicking or dragging
+    /// across lines copies them. Unlike `log`, it shows no buttons of its own.
+    Viewer {
+        text: String,
     },
     /// Cards in a grid, like Portix's SSH profiles, with a search box when
     /// `search` is set; clicking one sends its id.
@@ -314,12 +609,97 @@ pub enum Node {
         text: String,
         confirm: String,
     },
+    /// A primitive: a container whose children go in a row or a column,
+    /// drawn as `style` says. With `click`, a click sends that event with
+    /// `value`; with `copy`, a click puts that text on the clipboard in
+    /// Portix. `keys` maps keystrokes like "cmd-f" or "escape" to events,
+    /// sent while the focus is inside the box. With `pick`, a click opens
+    /// the file dialog first and `click` carries the file; nothing is sent
+    /// if the dialog is cancelled.
+    Box {
+        #[serde(default)]
+        style: Style,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        children: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        click: Option<String>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy: Option<String>,
+        /// A tooltip.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tip: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<Key>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pick: Option<Pick>,
+    },
+    /// A primitive: text drawn as `style` says, with `marks` colouring ranges.
+    Label {
+        text: String,
+        #[serde(default)]
+        style: Style,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        marks: Vec<Mark>,
+    },
+    /// A primitive: one of Portix's icons by name, such as "copy" or "search".
+    Icon {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<Token>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<f32>,
+    },
+    /// A primitive: a text field. `change` is sent a moment after typing
+    /// stops and `submit` on Enter, each with the text as the value.
+    Input {
+        id: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        value: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        placeholder: String,
+        #[serde(default)]
+        style: Style,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        submit: Option<String>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        multiline: bool,
+    },
+    /// A primitive: children that scroll top to bottom, with a scrollbar.
+    /// With `lazy`, only the children in view are drawn, each as tall as
+    /// the first: thousands of lines stay fast.
+    Scroll {
+        id: String,
+        #[serde(default)]
+        style: Style,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        children: Vec<Node>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        lazy: bool,
+    },
     /// A narrow column at the left, such as a list to pick from, and the
     /// rest of the page beside it. Each scrolls on its own; a log in `main`
     /// fills the height left.
     Split {
         side: Vec<Node>,
         main: Vec<Node>,
+    },
+    /// Two columns side by side, with a divider the user can drag. Each
+    /// scrolls on its own; a log in one fills its height.
+    Panes {
+        left: Vec<Node>,
+        right: Vec<Node>,
+    },
+    /// Items in branches that open and close, such as folders of requests.
+    /// A click on a leaf sends its id.
+    Tree {
+        id: String,
+        items: Vec<TreeItem>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
     },
     /// A time range, as Kibana picks one: a button that opens quick ranges
     /// (`ranges`, like "Last 15 minutes") and an absolute range, a start and
@@ -394,11 +774,14 @@ impl Node {
         }
         *count += match self {
             Node::Table { rows, .. } => 1 + rows.len(),
+            Node::Pairs { rows, .. } => 1 + rows.len(),
             Node::Cards { cards, .. } => 1 + cards.len(),
             Node::Steps { steps, .. } => 1 + steps.len(),
             Node::Tabs { tabs, .. } => 1 + tabs.len(),
             Node::Nav { groups, .. } => 1 + groups.iter().map(|g| 1 + g.items.len()).sum::<usize>(),
             Node::Hotbar { items, .. } => 1 + items.len(),
+            Node::Tree { items, .. } => 1 + items.iter().map(TreeItem::count).sum::<usize>(),
+            Node::Label { marks, .. } => 1 + marks.len(),
             _ => 1,
         };
         if let Node::Hotbar { items, .. } = self {
@@ -412,12 +795,22 @@ impl Node {
                 return Err("Two hotbar tiles have the same id.".into());
             }
         }
+        if let Node::Tree { items, .. } = self
+            && depth + items.iter().map(TreeItem::depth).max().unwrap_or(0) > MAX_DEPTH
+        {
+            return Err(format!("The view nests deeper than {MAX_DEPTH}."));
+        }
+        if let Node::Label { text, marks, .. } = self
+            && marks.iter().any(|m| m.start > m.end || !text.is_char_boundary(m.start) || !text.is_char_boundary(m.end))
+        {
+            return Err("A label marks a range outside its text.".into());
+        }
         if *count > MAX_NODES {
             return Err(format!("The view has more than {MAX_NODES} parts."));
         }
         match self {
-            Node::Column { children } | Node::Row { children } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
-            Node::Split { side, main } => side.iter().chain(main).try_for_each(|c| c.check(depth + 1, count)),
+            Node::Column { children } | Node::Row { children } | Node::Box { children, .. } | Node::Scroll { children, .. } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
+            Node::Split { side: a, main: b } | Node::Panes { left: a, right: b } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
             Node::Hotbar { main, .. } => main.check(depth + 1, count),
             _ => Ok(()),
         }
@@ -429,10 +822,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn primitives_build_a_find_bar() {
+        let row = Style { direction: Direction::Row, gap: 4., align: Some(Place::Center), ..Style::default() };
+        let bar = Node::Box {
+            style: Style { background: Some(Token::Surface), border: Some(Token::Border), radius: 6., hover: Some(Hover { background: Some(Token::SurfaceCard), text_color: None }), ..row.clone() },
+            children: vec![
+                Node::Input { id: "q".into(), value: String::new(), placeholder: "Find".into(), style: Style { grow: true, ..Style::default() }, change: Some("find".into()), submit: Some("next".into()), multiline: false },
+                Node::Icon { name: "close".into(), color: Some(Token::Muted), size: Some(16.) },
+            ],
+            click: None,
+            value: String::new(),
+            copy: None,
+            tip: Some("Find".into()),
+            keys: vec![Key { keys: "escape".into(), event: "find-close".into() }],
+            pick: Some(Pick::Text),
+        };
+        let text = "ab Ann cd";
+        let body = Node::Scroll { id: "body".into(), style: Style { grow: true, ..Style::default() }, children: vec![Node::Label { text: text.into(), style: Style { mono: true, ..Style::default() }, marks: vec![Mark { start: 3, end: 6, background: Token::Amber, text_color: Some(Token::Bg) }] }], lazy: true };
+        let n = Node::column(vec![bar, body]);
+        assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
+        // Left out, a style field is not written at all.
+        assert_eq!(Node::Label { text: "x".into(), style: Style::default(), marks: vec![] }.to_json(), r#"{"type":"label","text":"x","style":{}}"#);
+    }
+
+    #[test]
+    fn primitives_refuse_bad_parts() {
+        assert!(Node::parse(r#"{"type":"label","text":"x","style":{"colour":"text"}}"#).is_err());
+        assert!(Node::parse(r#"{"type":"label","text":"x","marks":[{"start":0,"end":5,"background":"amber"}]}"#).is_err());
+        assert!(Node::parse(r#"{"type":"label","text":"é","marks":[{"start":0,"end":1,"background":"amber"}]}"#).is_err());
+        assert!(Node::parse(r#"{"type":"box","style":{"background":"purple"}}"#).is_err());
+        let many = Node::Label { text: "x".repeat(MAX_NODES + 1), style: Style::default(), marks: (0..=MAX_NODES).map(|i| Mark { start: i, end: i + 1, background: Token::Amber, text_color: None }).collect() };
+        assert!(Node::parse(&many.to_json()).is_err());
+    }
+
+    #[test]
+    fn tree_and_panes_round_trip() {
+        let json = r#"{"type":"panes","left":[{"type":"tree","id":"t","items":[{"id":"c","label":"Shop","children":[{"id":"r","label":"List","tag":"GET","tone":"ok","menu":["Delete"]}],"open":true}],"selected":"r"}],"right":[{"type":"text","text":"hi"}]}"#;
+        let n = Node::parse(json).unwrap();
+        assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
+    }
+
+    #[test]
+    fn a_tree_too_deep_is_refused() {
+        let mut item = TreeItem { id: "x".into(), label: "x".into(), ..Default::default() };
+        for _ in 0..MAX_DEPTH {
+            item = TreeItem { id: "x".into(), label: "x".into(), children: vec![item], ..Default::default() };
+        }
+        let tree = Node::Tree { id: "t".into(), items: vec![item], selected: None };
+        assert!(Node::parse(&tree.to_json()).is_err());
+    }
+
+    #[test]
     fn round_trips() {
         let tree = Node::column(vec![
             Node::text("Pods", TextStyle::Title),
             Node::Select { id: "ns".into(), label: "Namespace".into(), options: vec!["default".into()], selected: Some("default".into()) },
+            Node::Choice { id: "body".into(), options: vec!["none".into(), "raw".into()], selected: Some("raw".into()) },
+            Node::Viewer { text: "{}".into() },
             Node::Table {
                 id: "pods".into(),
                 columns: vec!["Name".into(), "Status".into()],
@@ -448,18 +894,26 @@ mod tests {
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
-            Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into() },
+            Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into(), read: false },
+            Node::File { id: "import".into(), label: "Import…".into(), read: true },
+            Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into() },
             Node::Refresh { event: "rollout".into() },
             Node::Confirm { id: "redeploy".into(), title: "Redeploy 2 deployments?".into(), text: "Their pods are replaced one by one.".into(), confirm: "Redeploy 2".into() },
             Node::TimeRange { id: "range".into(), ranges: vec!["Last 15 minutes".into()], selected: None, from: "2026-12-05T15:04:00+07:00".into(), to: "2026-12-05T16:04:00+07:00".into() },
             Node::Form {
                 id: "rancher".into(),
                 fields: vec![
-                    Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true },
+                    Field { name: "token".into(), label: "API token".into(), placeholder: String::new(), secret: true, ..Default::default() },
+                    Field { name: "body".into(), label: "Body".into(), value: "{\n}".into(), multiline: true, ..Default::default() },
                 ],
                 submit: "Log in".into(),
+                inline: false,
+                change: None,
             },
+            Node::Form { id: "url".into(), fields: vec![Field { name: "url".into(), label: "URL".into(), ..Default::default() }], submit: "Send".into(), inline: true, change: Some("url-edit".into()) },
+            Node::Pairs { id: "headers".into(), rows: vec![Pair { key: "Accept".into(), value: "*/*".into(), on: false }], key_label: "Key".into(), value_label: "Value".into() },
         ]);
+        assert!(Node::parse(r#"{"type":"pairs","id":"p","rows":[{"key":"a","value":"b"}]}"#).is_ok_and(|n| matches!(n, Node::Pairs { rows, .. } if rows[0].on)), "a row is on unless it says");
         assert_eq!(Node::parse(&tree.to_json()).unwrap(), tree);
         assert!(tree.to_json().contains(r#""type":"select""#));
         assert!(tree.to_json().contains(r#""type":"file""#));
