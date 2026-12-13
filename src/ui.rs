@@ -621,7 +621,10 @@ pub enum Node {
     /// drawn as `style` says. With `click`, a click sends that event with
     /// `value`; with `copy`, a click puts that text on the clipboard in
     /// Portix. `keys` maps keystrokes like "cmd-f" or "escape" to events,
-    /// sent while the focus is inside the box. With `pick`, a click opens
+    /// sent while the focus is inside the box. Cmd+F ("cmd-f", "ctrl-f" or
+    /// "secondary-f") goes to the box the pointer is over, putting the
+    /// cursor in the first `input` inside it; with the pointer elsewhere, a
+    /// log or viewer on the page opens its find bar. With `pick`, a click opens
     /// the file dialog first and `click` carries the file; nothing is sent
     /// if the dialog is cancelled.
     Box {
@@ -675,6 +678,11 @@ pub enum Node {
         submit: Option<String>,
         #[serde(default, skip_serializing_if = "is_false")]
         multiline: bool,
+        /// No frame of its own and it does not take the focus when it
+        /// appears: a field inside a box that draws the frame, such as a
+        /// sidebar's filter that is always there.
+        #[serde(default, skip_serializing_if = "is_false")]
+        bare: bool,
     },
     /// A primitive: children that scroll top to bottom, with a scrollbar.
     /// With `lazy`, only the children in view are drawn, each as tall as
@@ -864,7 +872,7 @@ mod tests {
         let bar = Node::Box {
             style: Style { background: Some(Token::Surface), border: Some(Token::Border), radius: 6., hover: Some(Hover { background: Some(Token::SurfaceCard), text_color: None }), ..row.clone() },
             children: vec![
-                Node::Input { id: "q".into(), value: String::new(), placeholder: "Find".into(), style: Style { grow: true, ..Style::default() }, change: Some("find".into()), submit: Some("next".into()), multiline: false },
+                Node::Input { id: "q".into(), value: String::new(), placeholder: "Find".into(), style: Style { grow: true, ..Style::default() }, change: Some("find".into()), submit: Some("next".into()), multiline: false, bare: true },
                 Node::Icon { name: "close".into(), color: Some(Token::Muted), size: Some(16.) },
             ],
             click: None,
@@ -877,6 +885,7 @@ mod tests {
         let text = "ab Ann cd";
         let body = Node::Scroll { id: "body".into(), style: Style { grow: true, ..Style::default() }, children: vec![Node::Label { text: text.into(), style: Style { mono: true, ..Style::default() }, marks: vec![Mark { start: 3, end: 6, background: Token::Amber, text_color: Some(Token::Bg) }] }], lazy: true };
         let n = Node::column(vec![bar, body]);
+        assert!(n.to_json().contains(r#""bare":true"#));
         assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
         // Left out, a style field is not written at all.
         assert_eq!(Node::Label { text: "x".into(), style: Style::default(), marks: vec![] }.to_json(), r#"{"type":"label","text":"x","style":{}}"#);
