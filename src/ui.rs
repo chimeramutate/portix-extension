@@ -409,6 +409,9 @@ pub struct Field {
     pub placeholder: String,
     #[serde(default)]
     pub secret: bool,
+    /// With `secret`: an eye in the box shows and hides what was typed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reveal: bool,
     /// The text it starts with. What the user types stays across redraws
     /// while this stays the same; a different value replaces it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
