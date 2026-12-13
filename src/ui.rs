@@ -416,6 +416,14 @@ pub struct Field {
     /// Several lines, as a request body: Enter starts a new line.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub multiline: bool,
+    /// With `multiline`: a line longer than the box goes on below, rather
+    /// than running past the right edge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
+    /// With `multiline`: drawn as code, in a fixed-width font with line
+    /// numbers, the cursor's line lit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub code: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -692,6 +700,13 @@ pub enum Node {
     Panes {
         left: Vec<Node>,
         right: Vec<Node>,
+        /// `right` goes under `left`, with a divider dragged up and down.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        below: bool,
+        /// Shows a grip in the second pane's corner: dragging it to the right or
+        /// the bottom, or clicking it, sends this event with `right` or `below`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        movable: Option<String>,
     },
     /// Items in branches that open and close, such as folders of requests.
     /// A click on a leaf sends its id.
@@ -717,6 +732,20 @@ pub enum Node {
         from: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         to: String,
+    },
+    /// Draws nothing. With it, the page's text boxes mark each `{{name}}`:
+    /// a name in `values` in the accent colour, with its value shown while
+    /// the pointer is over it, any other name in red. Rows that are off count
+    /// as missing. Secret fields are left alone. `scope` names where the
+    /// values live, such as Collection, and shows with the value. With
+    /// `change`, the value can be edited there: Enter or leaving the box
+    /// sends this event with `{"key", "value"}`.
+    Variables {
+        values: Vec<Pair>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        scope: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<String>,
     },
     /// Nothing to show yet: what happened and what to do next.
     Empty {
@@ -810,7 +839,7 @@ impl Node {
         }
         match self {
             Node::Column { children } | Node::Row { children } | Node::Box { children, .. } | Node::Scroll { children, .. } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
-            Node::Split { side: a, main: b } | Node::Panes { left: a, right: b } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
+            Node::Split { side: a, main: b } | Node::Panes { left: a, right: b, .. } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
             Node::Hotbar { main, .. } => main.check(depth + 1, count),
             _ => Ok(()),
         }
@@ -820,6 +849,14 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn variables_round_trip() {
+        let n = Node::Variables { values: vec![Pair { key: "base".into(), value: "http://x".into(), on: true }], scope: "Collection".into(), change: None };
+        let json = n.to_json();
+        assert_eq!(json, r#"{"type":"variables","values":[{"key":"base","value":"http://x","on":true}],"scope":"Collection"}"#);
+        assert_eq!(Node::parse(&json).unwrap(), n);
+    }
 
     #[test]
     fn primitives_build_a_find_bar() {
