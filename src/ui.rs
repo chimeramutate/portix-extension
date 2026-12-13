@@ -335,6 +335,8 @@ pub struct Key {
 pub enum Pick {
     Path,
     Text,
+    /// A folder, whose path the extension may then use with `folders`.
+    Folder,
 }
 
 /// A line in a `tree`: a leaf, or a branch with `children`.
@@ -467,6 +469,10 @@ pub enum Node {
         /// file to import; Portix reads at most 4 MB of UTF-8 text.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         read: bool,
+        /// A folder rather than a file: its path is the event value, and
+        /// the extension may then keep files in it with `folders`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        directory: bool,
     },
     /// A button that opens the system's save dialog, starting at `name`,
     /// and writes `content` to the file chosen: an export. Its name is the
@@ -967,8 +973,9 @@ mod tests {
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
-            Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into(), read: false },
-            Node::File { id: "import".into(), label: "Import…".into(), read: true },
+            Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into(), read: false, directory: false },
+            Node::File { id: "import".into(), label: "Import…".into(), read: true, directory: false },
+            Node::File { id: "open".into(), label: "Open folder…".into(), read: false, directory: true },
             Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into() },
             Node::Refresh { event: "rollout".into() },
             Node::Confirm { id: "redeploy".into(), title: "Redeploy 2 deployments?".into(), text: "Their pods are replaced one by one.".into(), confirm: "Redeploy 2".into() },
