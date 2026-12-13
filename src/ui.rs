@@ -416,6 +416,14 @@ pub struct Field {
     /// Several lines, as a request body: Enter starts a new line.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub multiline: bool,
+    /// With `multiline`: a line longer than the box goes on below, rather
+    /// than running past the right edge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
+    /// With `multiline`: drawn as code, in a fixed-width font with line
+    /// numbers, the cursor's line lit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub code: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -613,7 +621,10 @@ pub enum Node {
     /// drawn as `style` says. With `click`, a click sends that event with
     /// `value`; with `copy`, a click puts that text on the clipboard in
     /// Portix. `keys` maps keystrokes like "cmd-f" or "escape" to events,
-    /// sent while the focus is inside the box. With `pick`, a click opens
+    /// sent while the focus is inside the box. Cmd+F ("cmd-f", "ctrl-f" or
+    /// "secondary-f") goes to the box the pointer is over, putting the
+    /// cursor in the first `input` inside it; with the pointer elsewhere, a
+    /// log or viewer on the page opens its find bar. With `pick`, a click opens
     /// the file dialog first and `click` carries the file; nothing is sent
     /// if the dialog is cancelled.
     Box {
@@ -667,6 +678,11 @@ pub enum Node {
         submit: Option<String>,
         #[serde(default, skip_serializing_if = "is_false")]
         multiline: bool,
+        /// No frame of its own and it does not take the focus when it
+        /// appears: a field inside a box that draws the frame, such as a
+        /// sidebar's filter that is always there.
+        #[serde(default, skip_serializing_if = "is_false")]
+        bare: bool,
     },
     /// A primitive: children that scroll top to bottom, with a scrollbar.
     /// With `lazy`, only the children in view are drawn, each as tall as
@@ -692,6 +708,31 @@ pub enum Node {
     Panes {
         left: Vec<Node>,
         right: Vec<Node>,
+        /// `right` goes under `left`, with a divider dragged up and down.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        below: bool,
+        /// Shows a grip in the second pane's corner: dragging it to the right or
+        /// the bottom, or clicking it, sends this event with `right` or `below`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        movable: Option<String>,
+    },
+    /// `main`, with `side` in a panel at the right, as a request's code
+    /// snippet sits. The panel's left edge is dragged to size it, and Portix
+    /// keeps the width. Shut, a thin edge stays at the right: dragging it to
+    /// the left opens the panel, and dragging the panel's edge back to the
+    /// right shuts it; each sends `toggle` with `open` or `shut`.
+    Aside {
+        id: String,
+        main: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        side: Vec<Node>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        open: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toggle: Option<String>,
+        /// What the panel holds, named in the shut edge's tooltip.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tip: Option<String>,
     },
     /// Items in branches that open and close, such as folders of requests.
     /// A click on a leaf sends its id.
@@ -717,6 +758,20 @@ pub enum Node {
         from: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         to: String,
+    },
+    /// Draws nothing. With it, the page's text boxes mark each `{{name}}`:
+    /// a name in `values` in the accent colour, with its value shown while
+    /// the pointer is over it, any other name in red. Rows that are off count
+    /// as missing. Secret fields are left alone. `scope` names where the
+    /// values live, such as Collection, and shows with the value. With
+    /// `change`, the value can be edited there: Enter or leaving the box
+    /// sends this event with `{"key", "value"}`.
+    Variables {
+        values: Vec<Pair>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        scope: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<String>,
     },
     /// Nothing to show yet: what happened and what to do next.
     Empty {
@@ -810,7 +865,7 @@ impl Node {
         }
         match self {
             Node::Column { children } | Node::Row { children } | Node::Box { children, .. } | Node::Scroll { children, .. } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
-            Node::Split { side: a, main: b } | Node::Panes { left: a, right: b } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
+            Node::Split { side: a, main: b } | Node::Panes { left: a, right: b, .. } | Node::Aside { main: a, side: b, .. } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
             Node::Hotbar { main, .. } => main.check(depth + 1, count),
             _ => Ok(()),
         }
@@ -822,12 +877,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn variables_round_trip() {
+        let n = Node::Variables { values: vec![Pair { key: "base".into(), value: "http://x".into(), on: true }], scope: "Collection".into(), change: None };
+        let json = n.to_json();
+        assert_eq!(json, r#"{"type":"variables","values":[{"key":"base","value":"http://x","on":true}],"scope":"Collection"}"#);
+        assert_eq!(Node::parse(&json).unwrap(), n);
+    }
+
+    #[test]
     fn primitives_build_a_find_bar() {
         let row = Style { direction: Direction::Row, gap: 4., align: Some(Place::Center), ..Style::default() };
         let bar = Node::Box {
             style: Style { background: Some(Token::Surface), border: Some(Token::Border), radius: 6., hover: Some(Hover { background: Some(Token::SurfaceCard), text_color: None }), ..row.clone() },
             children: vec![
-                Node::Input { id: "q".into(), value: String::new(), placeholder: "Find".into(), style: Style { grow: true, ..Style::default() }, change: Some("find".into()), submit: Some("next".into()), multiline: false },
+                Node::Input { id: "q".into(), value: String::new(), placeholder: "Find".into(), style: Style { grow: true, ..Style::default() }, change: Some("find".into()), submit: Some("next".into()), multiline: false, bare: true },
                 Node::Icon { name: "close".into(), color: Some(Token::Muted), size: Some(16.) },
             ],
             click: None,
@@ -840,6 +903,7 @@ mod tests {
         let text = "ab Ann cd";
         let body = Node::Scroll { id: "body".into(), style: Style { grow: true, ..Style::default() }, children: vec![Node::Label { text: text.into(), style: Style { mono: true, ..Style::default() }, marks: vec![Mark { start: 3, end: 6, background: Token::Amber, text_color: Some(Token::Bg) }] }], lazy: true };
         let n = Node::column(vec![bar, body]);
+        assert!(n.to_json().contains(r#""bare":true"#));
         assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
         // Left out, a style field is not written at all.
         assert_eq!(Node::Label { text: "x".into(), style: Style::default(), marks: vec![] }.to_json(), r#"{"type":"label","text":"x","style":{}}"#);
