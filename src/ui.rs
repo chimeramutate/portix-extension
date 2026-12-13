@@ -394,6 +394,11 @@ pub struct Pair {
     pub value: String,
     #[serde(default = "yes")]
     pub on: bool,
+    /// Set, the row has a lock that marks it secret, and a secret row's
+    /// value shows as dots with an eye to show it. Unset on every row, the
+    /// table has no locks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<bool>,
 }
 
 fn yes() -> bool {
@@ -882,7 +887,7 @@ mod tests {
 
     #[test]
     fn variables_round_trip() {
-        let n = Node::Variables { values: vec![Pair { key: "base".into(), value: "http://x".into(), on: true }], scope: "Collection".into(), change: None };
+        let n = Node::Variables { values: vec![Pair { key: "base".into(), value: "http://x".into(), on: true, secret: None }], scope: "Collection".into(), change: None };
         let json = n.to_json();
         assert_eq!(json, r#"{"type":"variables","values":[{"key":"base","value":"http://x","on":true}],"scope":"Collection"}"#);
         assert_eq!(Node::parse(&json).unwrap(), n);
@@ -979,7 +984,7 @@ mod tests {
                 change: None,
             },
             Node::Form { id: "url".into(), fields: vec![Field { name: "url".into(), label: "URL".into(), ..Default::default() }], submit: "Send".into(), inline: true, change: Some("url-edit".into()) },
-            Node::Pairs { id: "headers".into(), rows: vec![Pair { key: "Accept".into(), value: "*/*".into(), on: false }], key_label: "Key".into(), value_label: "Value".into() },
+            Node::Pairs { id: "headers".into(), rows: vec![Pair { key: "Accept".into(), value: "*/*".into(), on: false, secret: None }], key_label: "Key".into(), value_label: "Value".into() },
         ]);
         assert!(Node::parse(r#"{"type":"pairs","id":"p","rows":[{"key":"a","value":"b"}]}"#).is_ok_and(|n| matches!(n, Node::Pairs { rows, .. } if rows[0].on)), "a row is on unless it says");
         assert_eq!(Node::parse(&tree.to_json()).unwrap(), tree);
