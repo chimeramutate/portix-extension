@@ -716,6 +716,24 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         movable: Option<String>,
     },
+    /// `main`, with `side` in a panel at the right, as a request's code
+    /// snippet sits. The panel's left edge is dragged to size it, and Portix
+    /// keeps the width. Shut, a thin edge stays at the right: dragging it to
+    /// the left opens the panel, and dragging the panel's edge back to the
+    /// right shuts it; each sends `toggle` with `open` or `shut`.
+    Aside {
+        id: String,
+        main: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        side: Vec<Node>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        open: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toggle: Option<String>,
+        /// What the panel holds, named in the shut edge's tooltip.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tip: Option<String>,
+    },
     /// Items in branches that open and close, such as folders of requests.
     /// A click on a leaf sends its id.
     Tree {
@@ -847,7 +865,7 @@ impl Node {
         }
         match self {
             Node::Column { children } | Node::Row { children } | Node::Box { children, .. } | Node::Scroll { children, .. } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
-            Node::Split { side: a, main: b } | Node::Panes { left: a, right: b, .. } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
+            Node::Split { side: a, main: b } | Node::Panes { left: a, right: b, .. } | Node::Aside { main: a, side: b, .. } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
             Node::Hotbar { main, .. } => main.check(depth + 1, count),
             _ => Ok(()),
         }
