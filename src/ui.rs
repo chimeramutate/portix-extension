@@ -450,7 +450,8 @@ pub enum Node {
         primary: bool,
     },
     /// A button that opens the system's file dialog; the chosen file's path
-    /// is the event value. Nothing is sent if the dialog is cancelled.
+    /// is the event value, and `http::send-with` may then send that file.
+    /// Nothing is sent if the dialog is cancelled.
     File {
         id: String,
         label: String,
