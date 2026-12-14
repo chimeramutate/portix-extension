@@ -381,6 +381,16 @@ pub struct TreeItem {
     /// its caret opens and closes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub opens: bool,
+    /// With `opens`, a click on its line also opens or closes it, as a
+    /// folder in Postman does; the caret still only folds.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folds: bool,
+    /// Short text at the line's right end, such as an answer's "200",
+    /// coloured by `badge_tone`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub badge: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge_tone: Option<Status>,
     /// The item can be dragged onto another line of the tree: dropping it
     /// sends `<tree id>-move` with `{"item": <its id>, "to": <that line's
     /// id>}`, and the extension decides what the move means.
@@ -627,6 +637,9 @@ pub enum Node {
     /// Tabs in a strip, as Portix's own. Clicking one sends `id` with the
     /// tab's id; its × sends `<id>-close` with the tab's id, when `closable`;
     /// the + at the end sends `<id>-add`, when `add` is set (its tooltip).
+    /// `menu` is what a right click on a tab offers, such as "Close all";
+    /// picking one sends `<id>-menu` with `{"item": <tab id>, "action":
+    /// <label>}`.
     Tabs {
         id: String,
         tabs: Vec<Tab>,
@@ -636,6 +649,8 @@ pub enum Node {
         closable: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         add: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        menu: Vec<String>,
     },
     /// Steps in a row, each done, failed or waiting, as Portix shows a
     /// connection being made.
@@ -775,6 +790,11 @@ pub enum Node {
         /// What the panel holds, named in the shut edge's tooltip.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tip: Option<String>,
+        /// Shut, a small button with this icon (a name `icon` takes) shows
+        /// at the top of the right edge in place of the thin grip; a click
+        /// on it opens the panel.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
     },
     /// Items in branches that open and close, such as folders of requests.
     /// A click on a leaf sends its id.
@@ -1011,7 +1031,7 @@ mod tests {
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }], next: Some("dial".into()) },
-            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()) },
+            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![] },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
