@@ -362,6 +362,15 @@ pub struct TreeItem {
     /// key on a focused line picks its "Delete".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<String>,
+    /// An icon before each entry of `menu`, in its order, by the names
+    /// `icon` takes ("" for none). Without it the menu shows text only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu_icons: Vec<String>,
+    /// Entries of `menu` that first ask for a folder with the system's
+    /// dialog; the chosen one comes as `"path"` in the `<tree id>-menu`
+    /// value, and the extension may then use it with `folders`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu_folder: Vec<String>,
     /// The label shows as a text field with its name selected, for a
     /// rename: Enter sends `<tree id>-rename` with `{"item": <id>, "name":
     /// <typed>}`, and Escape sends it with the label unchanged.
@@ -936,9 +945,12 @@ mod tests {
 
     #[test]
     fn tree_and_panes_round_trip() {
-        let json = r#"{"type":"panes","left":[{"type":"tree","id":"t","items":[{"id":"c","label":"Shop","children":[{"id":"r","label":"List","tag":"GET","tone":"ok","menu":["Delete"]}],"open":true}],"selected":"r"}],"right":[{"type":"text","text":"hi"}]}"#;
+        let json = r#"{"type":"panes","left":[{"type":"tree","id":"t","items":[{"id":"c","label":"Shop","children":[{"id":"r","label":"List","tag":"GET","tone":"ok","menu":["Move…","Delete"],"menu_icons":["folder","delete"],"menu_folder":["Move…"]}],"open":true}],"selected":"r"}],"right":[{"type":"text","text":"hi"}]}"#;
         let n = Node::parse(json).unwrap();
         assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
+        let Node::Panes { left, .. } = &n else { panic!() };
+        let Node::Tree { items, .. } = &left[0] else { panic!() };
+        assert_eq!((items[0].children[0].menu_icons.len(), items[0].children[0].menu_folder.as_slice()), (2, ["Move…".to_owned()].as_slice()));
     }
 
     #[test]
