@@ -491,6 +491,24 @@ pub enum Node {
         label: String,
         name: String,
         content: String,
+        /// `content` is base64, for bytes that are not text, such as an image.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        base64: bool,
+    },
+    /// An image from its bytes in base64 (PNG, JPEG, GIF, WebP, SVG or BMP),
+    /// as wide as it is or as the page, and at most `height` tall (360 if unset).
+    Image {
+        data: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+    },
+    /// A button that writes `content` to a file of Portix's own named `name`
+    /// (which ends in .html or .htm) and opens it in the system's browser, as
+    /// a preview of a page. No event is sent.
+    Open {
+        label: String,
+        name: String,
+        content: String,
     },
     /// Text fields and a button. Pressing the button sends the fields as a
     /// JSON object, `{"name": "text", …}`, as the event value. A `secret`
@@ -884,6 +902,11 @@ impl Node {
         {
             return Err("A label marks a range outside its text.".into());
         }
+        if let Node::Open { name, .. } = self
+            && (name.contains(['/', '\\']) || name.starts_with('.') || !(name.ends_with(".html") || name.ends_with(".htm")))
+        {
+            return Err(format!("\"{name}\" is not a page's file name: Open takes a name ending in .html, with no folders."));
+        }
         if *count > MAX_NODES {
             return Err(format!("The view has more than {MAX_NODES} parts."));
         }
@@ -954,6 +977,13 @@ mod tests {
     }
 
     #[test]
+    fn open_takes_only_a_page_name() {
+        let open = |name: &str| Node::parse(&Node::Open { label: "x".into(), name: name.into(), content: String::new() }.to_json());
+        assert!(open("answer.html").is_ok());
+        assert!(open("../x.html").is_err() && open("x.sh").is_err() && open("a\\b.htm").is_err() && open(".html").is_err());
+    }
+
+    #[test]
     fn a_tree_too_deep_is_refused() {
         let mut item = TreeItem { id: "x".into(), label: "x".into(), ..Default::default() };
         for _ in 0..MAX_DEPTH {
@@ -988,7 +1018,9 @@ mod tests {
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into(), read: false, directory: false },
             Node::File { id: "import".into(), label: "Import…".into(), read: true, directory: false },
             Node::File { id: "open".into(), label: "Open folder…".into(), read: false, directory: true },
-            Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into() },
+            Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into(), base64: false },
+            Node::Image { data: "iVBORw0KGgo=".into(), height: Some(200.) },
+            Node::Open { label: "Open in browser".into(), name: "page.html".into(), content: "<p>hi</p>".into() },
             Node::Refresh { event: "rollout".into() },
             Node::Confirm { id: "redeploy".into(), title: "Redeploy 2 deployments?".into(), text: "Their pods are replaced one by one.".into(), confirm: "Redeploy 2".into() },
             Node::TimeRange { id: "range".into(), ranges: vec!["Last 15 minutes".into()], selected: None, from: "2026-12-05T15:04:00+07:00".into(), to: "2026-12-05T16:04:00+07:00".into() },
