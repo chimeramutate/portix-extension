@@ -113,8 +113,14 @@ pub const ANY_ORIGIN: &str = "*";
 /// the url's scheme, host and port, or it is [`ANY_ORIGIN`].
 pub fn may_connect(capabilities: &[Capability], url: &str) -> bool {
     let Some((scheme, rest)) = url.split_once("://") else { return false };
+    // A WebSocket goes where its http or https origin may.
+    let scheme = match scheme.to_ascii_lowercase().as_str() {
+        "ws" | "http" => "http",
+        "wss" | "https" => "https",
+        _ => return false,
+    };
     let origin = format!("{scheme}://{}", rest.split(['/', '?', '#']).next().unwrap_or_default());
-    (scheme == "http" || scheme == "https")
+    true
         && capabilities.iter().any(|c| matches!(c, Capability::Network(o) if o == ANY_ORIGIN || o.eq_ignore_ascii_case(&origin)))
 }
 
@@ -427,6 +433,8 @@ mod tests {
         assert!(may_connect(&one, "https://api.example.com/v1/users"));
         assert!(!may_connect(&one, "https://api.example.com.evil.io/"));
         assert!(!may_connect(&[], "https://api.example.com/"));
+        assert!(may_connect(&one, "wss://api.example.com/live") && !may_connect(&one, "ws://api.example.com/live"));
+        assert!(may_connect(&any.capabilities, "ws://127.0.0.1:9000/") && !may_connect(&any.capabilities, "ftp://x/"));
     }
 
     #[test]
