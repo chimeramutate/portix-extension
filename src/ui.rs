@@ -639,7 +639,10 @@ pub enum Node {
     /// the + at the end sends `<id>-add`, when `add` is set (its tooltip).
     /// `menu` is what a right click on a tab offers, such as "Close all";
     /// picking one sends `<id>-menu` with `{"item": <tab id>, "action":
-    /// <label>}`.
+    /// <label>}`. With `find`, a button at the strip's end opens a finder
+    /// over the open tabs and `closed` ones: picking an open tab sends `<id>`
+    /// with its id, as a click on it does; picking a closed one sends
+    /// `<id>-reopen` with its id.
     Tabs {
         id: String,
         tabs: Vec<Tab>,
@@ -651,6 +654,10 @@ pub enum Node {
         add: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         menu: Vec<String>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        find: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        closed: Vec<Tab>,
     },
     /// Steps in a row, each done, failed or waiting, as Portix shows a
     /// connection being made.
@@ -673,6 +680,16 @@ pub enum Node {
         title: String,
         text: String,
         confirm: String,
+    },
+    /// A dialog over the page, like `confirm`'s, holding `children` in a
+    /// card `width` wide (640 when left out), with a Close button: Close or
+    /// Escape sends `id` with an empty value.
+    Dialog {
+        id: String,
+        title: String,
+        children: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<f32>,
     },
     /// A primitive: a container whose children go in a row or a column,
     /// drawn as `style` says. With `click`, a click sends that event with
@@ -931,7 +948,7 @@ impl Node {
             return Err(format!("The view has more than {MAX_NODES} parts."));
         }
         match self {
-            Node::Column { children } | Node::Row { children } | Node::Box { children, .. } | Node::Scroll { children, .. } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
+            Node::Column { children } | Node::Row { children } | Node::Box { children, .. } | Node::Scroll { children, .. } | Node::Dialog { children, .. } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
             Node::Split { side: a, main: b } | Node::Panes { left: a, right: b, .. } | Node::Aside { main: a, side: b, .. } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
             Node::Hotbar { main, .. } => main.check(depth + 1, count),
             _ => Ok(()),
@@ -942,6 +959,23 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dialog_round_trips_and_leaves_out_its_width() {
+        let n = Node::parse(r#"{"type":"dialog","id":"code","title":"Generate code","children":[]}"#).unwrap();
+        assert!(matches!(&n, Node::Dialog { width: None, .. }));
+        assert_eq!(n.to_json(), r#"{"type":"dialog","id":"code","title":"Generate code","children":[]}"#);
+    }
+
+    #[test]
+    fn tabs_find_and_closed_round_trip() {
+        let json = r#"{"type":"tabs","id":"t","tabs":[],"find":true,"closed":[{"id":"a","label":"A"}]}"#;
+        let n = Node::parse(json).unwrap();
+        assert!(matches!(&n, Node::Tabs { find: true, closed, .. } if closed.len() == 1));
+        assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
+        let plain = Node::parse(r#"{"type":"tabs","id":"t","tabs":[]}"#).unwrap();
+        assert!(!plain.to_json().contains("find") && !plain.to_json().contains("closed"));
+    }
 
     #[test]
     fn variables_round_trip() {
@@ -1031,7 +1065,7 @@ mod tests {
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }], next: Some("dial".into()) },
-            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![] },
+            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![] },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
