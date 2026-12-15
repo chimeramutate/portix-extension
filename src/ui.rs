@@ -177,6 +177,8 @@ pub enum Token {
     Amber,
     Danger,
     Selected,
+    Cyan,
+    Purple,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -352,6 +354,10 @@ pub struct TreeItem {
     pub tag: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone: Option<Status>,
+    /// The tag in this colour instead of `tone`'s, as HTTP methods each
+    /// have their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_color: Option<Token>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<TreeItem>,
     /// A branch shown open at first; the user can close it.
@@ -558,6 +564,14 @@ pub enum Node {
         options: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selected: Option<String>,
+        /// A colour for each option, in their order, as HTTP methods each
+        /// have their own; the chosen one shows in its colour too.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        colors: Vec<Token>,
+        /// A search box over the list however few options it has; past 8
+        /// options there always is one.
+        #[serde(default, skip_serializing_if = "is_false")]
+        search: bool,
     },
     /// A few short options side by side as radio buttons, as a request's
     /// body type is picked; picking one sends it as the event value.
@@ -728,7 +742,9 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         marks: Vec<Mark>,
     },
-    /// A primitive: one of Portix's icons by name, such as "copy" or "search".
+    /// A primitive: one of Portix's icons by name, such as "copy" or "search";
+    /// "file:" and a file icon's name, such as "file:python", draws that file
+    /// icon in its own colours, as a language's logo.
     Icon {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1015,7 +1031,7 @@ mod tests {
         assert!(Node::parse(r#"{"type":"label","text":"x","style":{"colour":"text"}}"#).is_err());
         assert!(Node::parse(r#"{"type":"label","text":"x","marks":[{"start":0,"end":5,"background":"amber"}]}"#).is_err());
         assert!(Node::parse(r#"{"type":"label","text":"é","marks":[{"start":0,"end":1,"background":"amber"}]}"#).is_err());
-        assert!(Node::parse(r#"{"type":"box","style":{"background":"purple"}}"#).is_err());
+        assert!(Node::parse(r#"{"type":"box","style":{"background":"magenta"}}"#).is_err());
         let many = Node::Label { text: "x".repeat(MAX_NODES + 1), style: Style::default(), marks: (0..=MAX_NODES).map(|i| Mark { start: i, end: i + 1, background: Token::Amber, text_color: None }).collect() };
         assert!(Node::parse(&many.to_json()).is_err());
     }
@@ -1051,7 +1067,7 @@ mod tests {
     fn round_trips() {
         let tree = Node::column(vec![
             Node::text("Pods", TextStyle::Title),
-            Node::Select { id: "ns".into(), label: "Namespace".into(), options: vec!["default".into()], selected: Some("default".into()) },
+            Node::Select { id: "ns".into(), label: "Namespace".into(), options: vec!["default".into()], selected: Some("default".into()), colors: vec![], search: false },
             Node::Choice { id: "body".into(), options: vec!["none".into(), "raw".into()], selected: Some("raw".into()) },
             Node::Viewer { text: "{}".into() },
             Node::Table {
