@@ -146,6 +146,9 @@ pub struct View {
     /// Its rail icon, `icons/name.svg` in the extension. With `currentColor`
     /// it takes the rail's colors; otherwise its own.
     pub icon: Option<String>,
+    /// Draws the view's built-in nodes (buttons, inputs, tabs, trees) at the
+    /// smaller sizes. Off, they keep their usual size.
+    pub compact: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -196,6 +199,8 @@ impl Manifest {
 struct RawView {
     label: String,
     icon: Option<String>,
+    #[serde(default)]
+    compact: bool,
 }
 
 #[derive(Deserialize)]
@@ -306,7 +311,7 @@ impl Manifest {
                     return Err(format!("\"{icon}\" is not an icon file like icons/name.svg."));
                 }
             }
-            views.push(View { id, label, icon: v.icon });
+            views.push(View { id, label, icon: v.icon, compact: v.compact });
         }
         let mut capabilities = Vec::new();
         for c in raw.capabilities {
@@ -438,11 +443,17 @@ mod tests {
     }
 
     #[test]
+    fn a_view_can_ask_for_the_compact_look() {
+        let m = Manifest::parse(&OK.replace("[views.logs]", "[views.logs]\ncompact = true")).unwrap();
+        assert!(m.views[0].compact);
+    }
+
+    #[test]
     fn reads_a_zed_style_manifest() {
         let m = Manifest::parse(OK).unwrap();
         assert_eq!(m.id, "kibana-logs");
         assert_eq!(m.terminal_themes, ["themes/osaka.json"]);
-        assert_eq!(m.views, [View { id: "logs".into(), label: "Logs".into(), icon: None }]);
+        assert_eq!(m.views, [View { id: "logs".into(), label: "Logs".into(), icon: None, compact: false }]);
         assert_eq!(m.capabilities, [Capability::Storage, Capability::Network("https://kibana.example.com".into())]);
         assert!(m.has_code());
         assert_eq!(m.capabilities[1].describe(), "Connect to https://kibana.example.com");
