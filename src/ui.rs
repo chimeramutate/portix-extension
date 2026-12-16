@@ -459,6 +459,10 @@ pub struct Field {
     /// numbers, the cursor's line lit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub code: bool,
+    /// With `multiline`: the most lines it grows to before it scrolls, in
+    /// place of Portix's usual (Portix 0.1.18 and later). 0 keeps that.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rows: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -631,6 +635,10 @@ pub enum Node {
     /// across lines copies them. Unlike `log`, it shows no buttons of its own.
     Viewer {
         text: String,
+        /// Drawn as code: its lines without the alternate shading and the
+        /// edge mark a log's lines have (Portix 0.1.18 and later).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        code: bool,
     },
     /// Cards in a grid, like Portix's SSH profiles, with a search box when
     /// `search` is set; clicking one sends its id.
@@ -836,6 +844,13 @@ pub enum Node {
         items: Vec<TreeItem>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selected: Option<String>,
+        /// With it, opening or closing a branch sends this event with the
+        /// branch's id, and each item's `open` alone says whether it shows
+        /// open: the extension keeps which are open, so they stay so when
+        /// items move and when Portix starts again (Portix 0.1.18 and later).
+        /// Without it, Portix keeps that itself, for as long as it runs.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fold: Option<String>,
     },
     /// A time range, as Kibana picks one: a button that opens quick ranges
     /// (`ranges`, like "Last 15 minutes") and an absolute range, a start and
@@ -1059,7 +1074,7 @@ mod tests {
         for _ in 0..MAX_DEPTH {
             item = TreeItem { id: "x".into(), label: "x".into(), children: vec![item], ..Default::default() };
         }
-        let tree = Node::Tree { id: "t".into(), items: vec![item], selected: None };
+        let tree = Node::Tree { id: "t".into(), items: vec![item], selected: None, fold: None };
         assert!(Node::parse(&tree.to_json()).is_err());
     }
 
@@ -1069,7 +1084,7 @@ mod tests {
             Node::text("Pods", TextStyle::Title),
             Node::Select { id: "ns".into(), label: "Namespace".into(), options: vec!["default".into()], selected: Some("default".into()), colors: vec![], search: false },
             Node::Choice { id: "body".into(), options: vec!["none".into(), "raw".into()], selected: Some("raw".into()) },
-            Node::Viewer { text: "{}".into() },
+            Node::Viewer { text: "{}".into(), code: true },
             Node::Table {
                 id: "pods".into(),
                 columns: vec!["Name".into(), "Status".into()],
