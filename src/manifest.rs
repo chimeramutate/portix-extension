@@ -149,6 +149,10 @@ pub struct View {
     /// Draws the view's built-in nodes (buttons, inputs, tabs, trees) at the
     /// smaller sizes. Off, they keep their usual size.
     pub compact: bool,
+    /// Shows the Console bar along the view's foot, with what the extension
+    /// logged and how its calls failed (Portix 0.1.18 and later). Off, there
+    /// is none.
+    pub console: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -201,6 +205,8 @@ struct RawView {
     icon: Option<String>,
     #[serde(default)]
     compact: bool,
+    #[serde(default)]
+    console: bool,
 }
 
 #[derive(Deserialize)]
@@ -311,7 +317,7 @@ impl Manifest {
                     return Err(format!("\"{icon}\" is not an icon file like icons/name.svg."));
                 }
             }
-            views.push(View { id, label, icon: v.icon, compact: v.compact });
+            views.push(View { id, label, icon: v.icon, compact: v.compact, console: v.console });
         }
         let mut capabilities = Vec::new();
         for c in raw.capabilities {
@@ -449,11 +455,17 @@ mod tests {
     }
 
     #[test]
+    fn a_view_can_ask_for_the_console() {
+        assert!(Manifest::parse(&OK.replace("[views.logs]", "[views.logs]\nconsole = true")).unwrap().views[0].console);
+        assert!(!Manifest::parse(OK).unwrap().views[0].console);
+    }
+
+    #[test]
     fn reads_a_zed_style_manifest() {
         let m = Manifest::parse(OK).unwrap();
         assert_eq!(m.id, "kibana-logs");
         assert_eq!(m.terminal_themes, ["themes/osaka.json"]);
-        assert_eq!(m.views, [View { id: "logs".into(), label: "Logs".into(), icon: None, compact: false }]);
+        assert_eq!(m.views, [View { id: "logs".into(), label: "Logs".into(), icon: None, compact: false, console: false }]);
         assert_eq!(m.capabilities, [Capability::Storage, Capability::Network("https://kibana.example.com".into())]);
         assert!(m.has_code());
         assert_eq!(m.capabilities[1].describe(), "Connect to https://kibana.example.com");
