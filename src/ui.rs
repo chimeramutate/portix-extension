@@ -530,6 +530,20 @@ pub enum Node {
         name: String,
         content: String,
     },
+    /// A web page drawn in the view from its HTML, scripts and all, as wide
+    /// as the page and `height` tall (filling what is left if unset). `base`
+    /// is the address its relative links and styles load from. Where Portix
+    /// cannot show one inline (Linux on Wayland) it says so instead: put an
+    /// `Open` beside it. One per view: two in one view share one webview.
+    /// Portix 0.1.18 and later; an older Portix refuses a view that has one,
+    /// as it does any part it does not know.
+    Web {
+        html: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+    },
     /// Text fields and a button. Pressing the button sends the fields as a
     /// JSON object, `{"name": "text", …}`, as the event value. A `secret`
     /// field shows dots and is cleared after it is sent.
@@ -1106,6 +1120,7 @@ mod tests {
             Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into(), base64: false },
             Node::Image { data: "iVBORw0KGgo=".into(), height: Some(200.) },
             Node::Open { label: "Open in browser".into(), name: "page.html".into(), content: "<p>hi</p>".into() },
+            Node::Web { html: "<p>hi</p>".into(), base: Some("https://example.com/".into()), height: None },
             Node::Refresh { event: "rollout".into() },
             Node::Confirm { id: "redeploy".into(), title: "Redeploy 2 deployments?".into(), text: "Their pods are replaced one by one.".into(), confirm: "Redeploy 2".into() },
             Node::TimeRange { id: "range".into(), ranges: vec!["Last 15 minutes".into()], selected: None, from: "2026-12-05T15:04:00+07:00".into(), to: "2026-12-05T16:04:00+07:00".into() },
