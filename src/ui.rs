@@ -514,6 +514,10 @@ pub enum Node {
         /// `content` is base64, for bytes that are not text, such as an image.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         base64: bool,
+        /// A Material icon name: the button is that icon alone, with `label`
+        /// as its tooltip. Unset, it is a button with `label`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
     },
     /// An image from its bytes in base64 (PNG, JPEG, GIF, WebP, SVG or BMP),
     /// as wide as it is or as the page, and at most `height` tall (360 if unset).
@@ -1026,6 +1030,14 @@ mod tests {
     }
 
     #[test]
+    fn save_icon_round_trips_and_is_left_out_unset() {
+        let plain = Node::Save { id: "s".into(), label: "Save".into(), name: "a.txt".into(), content: String::new(), base64: false, icon: None };
+        assert!(!serde_json::to_string(&plain).unwrap().contains("icon"));
+        let iconed = Node::Save { id: "s".into(), label: "Save".into(), name: "a.txt".into(), content: String::new(), base64: false, icon: Some("download".into()) };
+        assert_eq!(serde_json::from_str::<Node>(&serde_json::to_string(&iconed).unwrap()).unwrap(), iconed);
+    }
+
+    #[test]
     fn split_toggle_round_trips_and_is_left_out_unset() {
         let n = Node::parse(r#"{"type":"split","side":[],"main":[],"toggle":"sidebar","icon":"menu"}"#).unwrap();
         assert!(matches!(&n, Node::Split { toggle: Some(t), icon: Some(i), .. } if t == "sidebar" && i == "menu"));
@@ -1138,7 +1150,7 @@ mod tests {
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into(), read: false, directory: false },
             Node::File { id: "import".into(), label: "Import…".into(), read: true, directory: false },
             Node::File { id: "open".into(), label: "Open folder…".into(), read: false, directory: true },
-            Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into(), base64: false },
+            Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into(), base64: false, icon: None },
             Node::Image { data: "iVBORw0KGgo=".into(), height: Some(200.) },
             Node::Open { label: "Open in browser".into(), name: "page.html".into(), content: "<p>hi</p>".into() },
             Node::Web { html: "<p>hi</p>".into(), base: Some("https://example.com/".into()), height: None },
