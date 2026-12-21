@@ -813,10 +813,20 @@ pub enum Node {
     },
     /// A narrow column at the left, such as a list to pick from, and the
     /// rest of the page beside it. Each scrolls on its own; a log in `main`
-    /// fills the height left.
+    /// fills the height left. With `toggle`, the line between them is dragged
+    /// to size the column, and Portix keeps the width; dragged to the left it
+    /// shuts the column, sending `toggle` with `shut`. Shut (an empty `side`),
+    /// the line stays, and dragging it to the right sends `toggle` with `open`.
+    /// With `icon` too (a name `icon` takes), shut, a button with it sits at
+    /// the top left of the line, where the column's top row ended; a click
+    /// on it sends `toggle` with `open`.
     Split {
         side: Vec<Node>,
         main: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toggle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
     },
     /// Two columns side by side, with a divider the user can drag. Each
     /// scrolls on its own; a log in one fills its height.
@@ -997,7 +1007,7 @@ impl Node {
         }
         match self {
             Node::Column { children } | Node::Row { children } | Node::Box { children, .. } | Node::Scroll { children, .. } | Node::Dialog { children, .. } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
-            Node::Split { side: a, main: b } | Node::Panes { left: a, right: b, .. } | Node::Aside { main: a, side: b, .. } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
+            Node::Split { side: a, main: b, .. } | Node::Panes { left: a, right: b, .. } | Node::Aside { main: a, side: b, .. } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
             Node::Hotbar { main, .. } => main.check(depth + 1, count),
             _ => Ok(()),
         }
@@ -1013,6 +1023,14 @@ mod tests {
         let n = Node::parse(r#"{"type":"dialog","id":"code","title":"Generate code","children":[]}"#).unwrap();
         assert!(matches!(&n, Node::Dialog { width: None, .. }));
         assert_eq!(n.to_json(), r#"{"type":"dialog","id":"code","title":"Generate code","children":[]}"#);
+    }
+
+    #[test]
+    fn split_toggle_round_trips_and_is_left_out_unset() {
+        let n = Node::parse(r#"{"type":"split","side":[],"main":[],"toggle":"sidebar","icon":"menu"}"#).unwrap();
+        assert!(matches!(&n, Node::Split { toggle: Some(t), icon: Some(i), .. } if t == "sidebar" && i == "menu"));
+        assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
+        assert!(!Node::parse(r#"{"type":"split","side":[],"main":[]}"#).unwrap().to_json().contains("toggle"));
     }
 
     #[test]
@@ -1114,7 +1132,7 @@ mod tests {
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }], next: Some("dial".into()) },
             Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![], dirty: vec![] },
-            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
+            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }], toggle: None, icon: None },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into(), read: false, directory: false },
@@ -1162,7 +1180,7 @@ mod tests {
         assert!(Node::parse(&deep.to_json()).unwrap_err().contains("deeper"));
         let wide = Node::column((0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect());
         assert!(Node::parse(&wide.to_json()).unwrap_err().contains("more than"));
-        let split = Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect() };
+        let split = Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect(), toggle: None, icon: None };
         assert!(Node::parse(&split.to_json()).unwrap_err().contains("more than"), "a split's parts count too");
         assert!(Node::parse(r#"{"type":"video","src":"x"}"#).is_err(), "unknown nodes are refused");
         assert!(Node::parse(r#"{"type":"text","text":"x","onclick":"y"}"#).is_err());
@@ -1189,7 +1207,7 @@ mod tests {
     fn hotbar_round_trips_and_its_main_is_checked() {
         let h = Node::Hotbar { id: "clusters".into(), items: vec![tile("local/dev", "DV")], selected: Some("local/dev".into()), add: true, main: Box::new(Node::text("x", TextStyle::Body)) };
         assert_eq!(Node::parse(&h.to_json()).unwrap(), h);
-        let deep = bar(vec![], Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect() });
+        let deep = bar(vec![], Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect(), toggle: None, icon: None });
         assert!(Node::parse(&deep.to_json()).is_err(), "the parts inside main count");
     }
 
