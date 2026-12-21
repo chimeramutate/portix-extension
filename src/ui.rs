@@ -514,6 +514,10 @@ pub enum Node {
         /// `content` is base64, for bytes that are not text, such as an image.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         base64: bool,
+        /// A Material icon name: the button is that icon alone, with `label`
+        /// as its tooltip. Unset, it is a button with `label`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
     },
     /// An image from its bytes in base64 (PNG, JPEG, GIF, WebP, SVG or BMP),
     /// as wide as it is or as the page, and at most `height` tall (360 if unset).
@@ -678,7 +682,8 @@ pub enum Node {
     /// <label>}`. With `find`, a button at the strip's end opens a finder
     /// over the open tabs and `closed` ones: picking an open tab sends `<id>`
     /// with its id, as a click on it does; picking a closed one sends
-    /// `<id>-reopen` with its id.
+    /// `<id>-reopen` with its id. A tab whose id is in `dirty` has unsaved
+    /// changes: a dot shows in place of its ×, the × on pointing at it.
     Tabs {
         id: String,
         tabs: Vec<Tab>,
@@ -694,6 +699,8 @@ pub enum Node {
         find: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         closed: Vec<Tab>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        dirty: Vec<String>,
     },
     /// Steps in a row, each done, failed or waiting, as Portix shows a
     /// connection being made.
@@ -810,10 +817,20 @@ pub enum Node {
     },
     /// A narrow column at the left, such as a list to pick from, and the
     /// rest of the page beside it. Each scrolls on its own; a log in `main`
-    /// fills the height left.
+    /// fills the height left. With `toggle`, the line between them is dragged
+    /// to size the column, and Portix keeps the width; dragged to the left it
+    /// shuts the column, sending `toggle` with `shut`. Shut (an empty `side`),
+    /// the line stays, and dragging it to the right sends `toggle` with `open`.
+    /// With `icon` too (a name `icon` takes), shut, a button with it sits at
+    /// the top left of the line, where the column's top row ended; a click
+    /// on it sends `toggle` with `open`.
     Split {
         side: Vec<Node>,
         main: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toggle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
     },
     /// Two columns side by side, with a divider the user can drag. Each
     /// scrolls on its own; a log in one fills its height.
@@ -994,7 +1011,7 @@ impl Node {
         }
         match self {
             Node::Column { children } | Node::Row { children } | Node::Box { children, .. } | Node::Scroll { children, .. } | Node::Dialog { children, .. } => children.iter().try_for_each(|c| c.check(depth + 1, count)),
-            Node::Split { side: a, main: b } | Node::Panes { left: a, right: b, .. } | Node::Aside { main: a, side: b, .. } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
+            Node::Split { side: a, main: b, .. } | Node::Panes { left: a, right: b, .. } | Node::Aside { main: a, side: b, .. } => a.iter().chain(b).try_for_each(|c| c.check(depth + 1, count)),
             Node::Hotbar { main, .. } => main.check(depth + 1, count),
             _ => Ok(()),
         }
@@ -1013,13 +1030,29 @@ mod tests {
     }
 
     #[test]
+    fn save_icon_round_trips_and_is_left_out_unset() {
+        let plain = Node::Save { id: "s".into(), label: "Save".into(), name: "a.txt".into(), content: String::new(), base64: false, icon: None };
+        assert!(!serde_json::to_string(&plain).unwrap().contains("icon"));
+        let iconed = Node::Save { id: "s".into(), label: "Save".into(), name: "a.txt".into(), content: String::new(), base64: false, icon: Some("download".into()) };
+        assert_eq!(serde_json::from_str::<Node>(&serde_json::to_string(&iconed).unwrap()).unwrap(), iconed);
+    }
+
+    #[test]
+    fn split_toggle_round_trips_and_is_left_out_unset() {
+        let n = Node::parse(r#"{"type":"split","side":[],"main":[],"toggle":"sidebar","icon":"menu"}"#).unwrap();
+        assert!(matches!(&n, Node::Split { toggle: Some(t), icon: Some(i), .. } if t == "sidebar" && i == "menu"));
+        assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
+        assert!(!Node::parse(r#"{"type":"split","side":[],"main":[]}"#).unwrap().to_json().contains("toggle"));
+    }
+
+    #[test]
     fn tabs_find_and_closed_round_trip() {
-        let json = r#"{"type":"tabs","id":"t","tabs":[],"find":true,"closed":[{"id":"a","label":"A"}]}"#;
+        let json = r#"{"type":"tabs","id":"t","tabs":[],"find":true,"closed":[{"id":"a","label":"A"}],"dirty":["b"]}"#;
         let n = Node::parse(json).unwrap();
-        assert!(matches!(&n, Node::Tabs { find: true, closed, .. } if closed.len() == 1));
+        assert!(matches!(&n, Node::Tabs { find: true, closed, dirty, .. } if closed.len() == 1 && dirty == &["b"]));
         assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
         let plain = Node::parse(r#"{"type":"tabs","id":"t","tabs":[]}"#).unwrap();
-        assert!(!plain.to_json().contains("find") && !plain.to_json().contains("closed"));
+        assert!(!plain.to_json().contains("find") && !plain.to_json().contains("closed") && !plain.to_json().contains("dirty"));
     }
 
     #[test]
@@ -1110,14 +1143,14 @@ mod tests {
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }], next: Some("dial".into()) },
-            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![] },
-            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
+            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![], dirty: vec![] },
+            Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }], toggle: None, icon: None },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
             Node::File { id: "kubeconfig".into(), label: "Add kubeconfig…".into(), read: false, directory: false },
             Node::File { id: "import".into(), label: "Import…".into(), read: true, directory: false },
             Node::File { id: "open".into(), label: "Open folder…".into(), read: false, directory: true },
-            Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into(), base64: false },
+            Node::Save { id: "export".into(), label: "Export…".into(), name: "api.postman_collection.json".into(), content: "{}".into(), base64: false, icon: None },
             Node::Image { data: "iVBORw0KGgo=".into(), height: Some(200.) },
             Node::Open { label: "Open in browser".into(), name: "page.html".into(), content: "<p>hi</p>".into() },
             Node::Web { html: "<p>hi</p>".into(), base: Some("https://example.com/".into()), height: None },
@@ -1159,7 +1192,7 @@ mod tests {
         assert!(Node::parse(&deep.to_json()).unwrap_err().contains("deeper"));
         let wide = Node::column((0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect());
         assert!(Node::parse(&wide.to_json()).unwrap_err().contains("more than"));
-        let split = Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect() };
+        let split = Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect(), toggle: None, icon: None };
         assert!(Node::parse(&split.to_json()).unwrap_err().contains("more than"), "a split's parts count too");
         assert!(Node::parse(r#"{"type":"video","src":"x"}"#).is_err(), "unknown nodes are refused");
         assert!(Node::parse(r#"{"type":"text","text":"x","onclick":"y"}"#).is_err());
@@ -1186,7 +1219,7 @@ mod tests {
     fn hotbar_round_trips_and_its_main_is_checked() {
         let h = Node::Hotbar { id: "clusters".into(), items: vec![tile("local/dev", "DV")], selected: Some("local/dev".into()), add: true, main: Box::new(Node::text("x", TextStyle::Body)) };
         assert_eq!(Node::parse(&h.to_json()).unwrap(), h);
-        let deep = bar(vec![], Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect() });
+        let deep = bar(vec![], Node::Split { side: vec![], main: (0..MAX_NODES).map(|_| Node::text("x", TextStyle::Body)).collect(), toggle: None, icon: None });
         assert!(Node::parse(&deep.to_json()).is_err(), "the parts inside main count");
     }
 
