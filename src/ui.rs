@@ -678,7 +678,8 @@ pub enum Node {
     /// <label>}`. With `find`, a button at the strip's end opens a finder
     /// over the open tabs and `closed` ones: picking an open tab sends `<id>`
     /// with its id, as a click on it does; picking a closed one sends
-    /// `<id>-reopen` with its id.
+    /// `<id>-reopen` with its id. A tab whose id is in `dirty` has unsaved
+    /// changes: a dot shows in place of its ×, the × on pointing at it.
     Tabs {
         id: String,
         tabs: Vec<Tab>,
@@ -694,6 +695,8 @@ pub enum Node {
         find: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         closed: Vec<Tab>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        dirty: Vec<String>,
     },
     /// Steps in a row, each done, failed or waiting, as Portix shows a
     /// connection being made.
@@ -1014,12 +1017,12 @@ mod tests {
 
     #[test]
     fn tabs_find_and_closed_round_trip() {
-        let json = r#"{"type":"tabs","id":"t","tabs":[],"find":true,"closed":[{"id":"a","label":"A"}]}"#;
+        let json = r#"{"type":"tabs","id":"t","tabs":[],"find":true,"closed":[{"id":"a","label":"A"}],"dirty":["b"]}"#;
         let n = Node::parse(json).unwrap();
-        assert!(matches!(&n, Node::Tabs { find: true, closed, .. } if closed.len() == 1));
+        assert!(matches!(&n, Node::Tabs { find: true, closed, dirty, .. } if closed.len() == 1 && dirty == &["b"]));
         assert_eq!(Node::parse(&n.to_json()).unwrap(), n);
         let plain = Node::parse(r#"{"type":"tabs","id":"t","tabs":[]}"#).unwrap();
-        assert!(!plain.to_json().contains("find") && !plain.to_json().contains("closed"));
+        assert!(!plain.to_json().contains("find") && !plain.to_json().contains("closed") && !plain.to_json().contains("dirty"));
     }
 
     #[test]
@@ -1110,7 +1113,7 @@ mod tests {
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }], next: Some("dial".into()) },
-            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![] },
+            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![], dirty: vec![] },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }] },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
