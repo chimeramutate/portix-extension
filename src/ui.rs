@@ -167,6 +167,13 @@ pub struct Tab {
     /// The icon's colour; none is the label's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_color: Option<Token>,
+    /// A short word before the label, such as an HTTP method, in a
+    /// monospaced bold face (Portix 0.1.24 and later). Empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tag: String,
+    /// The tag's colour; none is the label's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_color: Option<Token>,
 }
 
 /// A colour from Portix's theme, so a page follows light and dark.
@@ -1163,7 +1170,7 @@ mod tests {
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }], next: Some("dial".into()) },
-            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into(), ..Tab::default() }, Tab { id: "2".into(), label: "orders".into(), icon: "dns".into(), icon_color: Some(Token::Amber) }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![], dirty: vec![] },
+            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into(), ..Tab::default() }, Tab { id: "2".into(), label: "orders".into(), icon: "dns".into(), icon_color: Some(Token::Amber), ..Tab::default() }, Tab { id: "3".into(), label: "users".into(), tag: "POST".into(), tag_color: Some(Token::Amber), ..Tab::default() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![], dirty: vec![] },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }], toggle: None, icon: None },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
