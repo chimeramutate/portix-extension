@@ -48,6 +48,20 @@ pub struct Row {
     pub status: Option<Status>,
 }
 
+/// A row under a `select`'s options that does something: picking it sends
+/// `id`, with an empty value, or with `file` the text of a file the person
+/// picks in the system's dialog, as a `file` node with `read` does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SelectAction {
+    pub id: String,
+    pub label: String,
+    /// One line under the label: what it does.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hint: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub file: bool,
+}
+
 /// One card in a `cards` grid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Card {
@@ -608,6 +622,14 @@ pub enum Node {
         /// options there always is one.
         #[serde(default, skip_serializing_if = "is_false")]
         search: bool,
+        /// A line in the open list, in place of the options while there
+        /// are none: how to get some (Portix 0.1.26 and later).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        note: String,
+        /// Rows under the options that do something rather than choose one,
+        /// as loading the options (Portix 0.1.26 and later).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        actions: Vec<SelectAction>,
     },
     /// A few short options side by side as radio buttons, as a request's
     /// body type is picked; picking one sends it as the event value.
@@ -1156,7 +1178,8 @@ mod tests {
     fn round_trips() {
         let tree = Node::column(vec![
             Node::text("Pods", TextStyle::Title),
-            Node::Select { id: "ns".into(), label: "Namespace".into(), options: vec!["default".into()], selected: Some("default".into()), colors: vec![], search: false },
+            Node::Select { id: "ns".into(), label: "Namespace".into(), options: vec!["default".into()], selected: Some("default".into()), colors: vec![], search: false, note: String::new(), actions: vec![] },
+            Node::Select { id: "rpc".into(), label: String::new(), options: vec![], selected: None, colors: vec![], search: true, note: "Load the methods first.".into(), actions: vec![SelectAction { id: "proto".into(), label: "Import .proto file".into(), hint: "Read the methods from a file.".into(), file: true }] },
             Node::Choice { id: "body".into(), options: vec!["none".into(), "raw".into()], selected: Some("raw".into()) },
             Node::Viewer { text: "{}".into(), code: true },
             Node::Table {
