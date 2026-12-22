@@ -821,6 +821,9 @@ pub enum Node {
     /// to size the column, and Portix keeps the width; dragged to the left it
     /// shuts the column, sending `toggle` with `shut`. Shut (an empty `side`),
     /// the line stays, and dragging it to the right sends `toggle` with `open`.
+    /// Dragged with the column open, it sends `toggle` with the column's width
+    /// in px, such as `212`, every 8 px and as it is let go, so the column can
+    /// lay itself out for it.
     /// With `icon` too (a name `icon` takes), shut, a button with it sits at
     /// the top left of the line, where the column's top row ended; a click
     /// on it sends `toggle` with `open`.
