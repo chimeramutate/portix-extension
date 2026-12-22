@@ -155,11 +155,18 @@ pub struct HotbarItem {
 }
 
 /// One tab in a `tabs` strip.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tab {
     /// Sent as the event value when the tab is clicked or closed.
     pub id: String,
     pub label: String,
+    /// One of Portix's icons, as `Icon` takes, before the label, for what
+    /// kind of thing the tab holds (Portix 0.1.24 and later). Empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    /// The icon's colour; none is the label's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_color: Option<Token>,
 }
 
 /// A colour from Portix's theme, so a page follows light and dark.
@@ -1131,6 +1138,14 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_without_an_icon_reads_as_before() {
+        let plain = Tab { id: "1".into(), label: "All pods".into(), ..Tab::default() };
+        assert_eq!(serde_json::to_string(&plain).unwrap(), r#"{"id":"1","label":"All pods"}"#);
+        let read: Tab = serde_json::from_str(r#"{"id":"1","label":"All pods"}"#).unwrap();
+        assert_eq!(read, plain);
+    }
+
+    #[test]
     fn round_trips() {
         let tree = Node::column(vec![
             Node::text("Pods", TextStyle::Title),
@@ -1148,7 +1163,7 @@ mod tests {
             },
             Node::Cards { id: "servers".into(), cards: vec![Card { id: "p1".into(), title: "prod".into(), subtitle: "Production".into(), badge: "SSH".into() }], search: Some("Search servers".into()) },
             Node::Steps { steps: vec![Step { label: "Server".into(), state: StepState::Done, detail: "connected".into() }, Step { label: "kubectl".into(), state: StepState::Failed, detail: String::new() }], next: Some("dial".into()) },
-            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into() }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![], dirty: vec![] },
+            Node::Tabs { id: "logs".into(), tabs: vec![Tab { id: "1".into(), label: "All pods".into(), ..Tab::default() }, Tab { id: "2".into(), label: "orders".into(), icon: "dns".into(), icon_color: Some(Token::Amber) }], selected: Some("1".into()), closable: true, add: Some("New tab".into()), menu: vec![], find: false, closed: vec![], dirty: vec![] },
             Node::Split { side: vec![Node::text("side", TextStyle::Body)], main: vec![Node::Log { text: "line\n".into(), lines: vec![], columns: vec![], follow: Some("tick".into()), older: None }], toggle: None, icon: None },
             Node::Nav { id: "section".into(), groups: vec![NavGroup { label: "Workloads".into(), items: vec![NavItem { id: "pods".into(), label: "Pods".into() }] }], selected: Some("pods".into()) },
             Node::Log { text: String::new(), lines: vec![LogLine { time: "2026-12-04T10:00:01Z".into(), level: "ERROR".into(), source: "web-1".into(), text: "db timeout".into(), status: Some(Status::Error), open: "line:7".into(), expanded: true, total: 9000, total_lines: 0 }], columns: vec!["Timestamp".into(), "Status".into(), "Pod".into(), "Message".into()], follow: None, older: Some("older".into()) },
