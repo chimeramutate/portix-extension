@@ -64,8 +64,10 @@ fn matches_word(p: &str, a: &str) -> bool {
     if p.contains('|') { p.split('|').any(|alt| !alt.is_empty() && alt == a) } else { p == a }
 }
 
-/// `*` one argument, `?` one safe argument, `**` the rest, `a|b` one of
-/// those, anything else itself.
+/// `*` one argument that is not an option, `?` one safe argument, `**` the
+/// rest, `a|b` one of those, anything else itself. `*` never matches a word
+/// starting with `-`: where it stands for a name, an option there (`--all`,
+/// `--as=admin`) would grant more than the capability says.
 fn matches_pattern(pattern: &[String], args: &[String]) -> bool {
     let mut i = 0;
     for (n, p) in pattern.iter().enumerate() {
@@ -73,7 +75,7 @@ fn matches_pattern(pattern: &[String], args: &[String]) -> bool {
             return true;
         }
         match args.get(i) {
-            Some(a) if p == "*" || matches_word(p, a) || (p == "?" && safe_arg(a)) => i += 1,
+            Some(a) if (p == "*" && !a.starts_with('-')) || matches_word(p, a) || (p == "?" && safe_arg(a)) => i += 1,
             _ => return false,
         }
     }
@@ -385,6 +387,11 @@ mod tests {
         assert!(!cap.allows("kubectl", &a("get pods -o json --extra")));
         assert!(!cap.allows("kubectl", &a("get pods")));
         assert!(!cap.allows("helm", &a("get pods -o json")));
+        // `*` is a name, never an option that widens what runs.
+        let restart = Capability::ProcessExec { command: "kubectl".into(), args: vec!["rollout".into(), "restart".into(), "deployment".into(), "*".into()] };
+        assert!(restart.allows("kubectl", &a("rollout restart deployment shop")));
+        assert!(!restart.allows("kubectl", &a("rollout restart deployment --all")));
+        assert!(!cap.allows("kubectl", &a("get --as=system:admin -o json")));
         let rest = Capability::ProcessExec { command: "kubectl".into(), args: vec!["logs".into(), "**".into()] };
         assert!(rest.allows("kubectl", &a("logs web -n default --tail 500")));
         assert!(!rest.allows("kubectl", &a("exec web -- sh")));
