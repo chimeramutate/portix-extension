@@ -743,7 +743,9 @@ pub enum Node {
     /// cursor in the first `input` inside it; with the pointer elsewhere, a
     /// log or viewer on the page opens its find bar. With `pick`, a click opens
     /// the file dialog first and `click` carries the file; nothing is sent
-    /// if the dialog is cancelled.
+    /// if the dialog is cancelled. Its `keys` open the dialog too, and their
+    /// event carries the file (Portix 0.1.23 and later; before, they send the
+    /// event with an empty value).
     Box {
         #[serde(default)]
         style: Style,
