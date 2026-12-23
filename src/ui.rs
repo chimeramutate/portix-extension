@@ -490,7 +490,11 @@ pub struct Field {
     /// With `multiline`: the most lines it grows to before it scrolls, in
     /// place of Portix's usual (Portix 0.1.18 and later). 0 keeps that.
     #[serde(default, skip_serializing_if = "is_zero")]
-    pub rows: usize,
+    pub rows: usize,    /// With `multiline`: takes the height left in the column it is in, as a
+    /// request body above a response, and scrolls within it, rather than
+    /// growing with its lines (Portix 0.1.28 and later).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fill: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
